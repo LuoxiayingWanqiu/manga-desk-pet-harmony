@@ -1,0 +1,801 @@
+import {
+  PET_GRAY,
+  PET_INK,
+  PET_INK_SOFT,
+  PET_PROVIDERS,
+  PET_PINK_DEEP,
+  PET_SURFACE,
+  PetConfig,
+  PetMemory,
+  ProviderPreset
+} from '../model/PetModels';
+
+@Component
+struct SettingField {
+  @Prop label: string;
+  @Prop fieldValue: string;
+  @Prop placeholder: string;
+  @Prop isSecret: boolean;
+  onValue: (value: string) => void = () => {
+  };
+
+  build() {
+    Column({ space: 4 }) {
+      Text(this.label)
+        .fontSize(9)
+        .fontColor(PET_GRAY)
+      TextInput({ text: this.fieldValue, placeholder: this.placeholder })
+        .width('100%')
+        .height(38)
+        .fontSize(12)
+        .fontColor(PET_INK)
+        .placeholderColor('#B9AFBE')
+        .backgroundColor('#FFFFFF')
+        .border({ width: 1.4, color: PET_INK })
+        .borderRadius(9)
+        .padding({ left: 10, right: 10 })
+        .type(this.isSecret ? InputType.Password : InputType.Normal)
+        .onChange((value: string) => {
+          this.onValue(value);
+        })
+    }
+    .width('100%')
+    .alignItems(HorizontalAlign.Start)
+  }
+}
+
+@Component
+export struct SettingsPanel {
+  @Prop initial: PetConfig;
+  onSave: (cfg: PetConfig) => void = () => {
+  };
+  onClose: () => void = () => {
+  };
+  @State nameUser: string = '';
+  @State nameChar: string = '';
+  @State provider: string = '';
+  @State baseUrl: string = '';
+  @State model: string = '';
+  @State apiKey: string = '';
+  @State tempText: string = '';
+  @State activePreset: string = '';
+
+  aboutToAppear(): void {
+    this.nameUser = this.initial.nameUser;
+    this.nameChar = this.initial.nameChar;
+    this.provider = this.initial.provider;
+    this.baseUrl = this.initial.baseUrl;
+    this.model = this.initial.model;
+    this.apiKey = this.initial.apiKey;
+    this.tempText = this.initial.temperature.toString();
+    this.activePreset = this.initial.provider;
+  }
+
+  private chooseProvider(preset: ProviderPreset): void {
+    this.provider = preset.key;
+    this.baseUrl = preset.baseUrl;
+    this.model = preset.model;
+    this.activePreset = preset.key;
+  }
+
+  private submit(): void {
+    const trimmedUser = this.nameUser.trim();
+    const trimmedChar = this.nameChar.trim();
+    const parsedTemp = parseFloat(this.tempText);
+    const temperature = Number.isFinite(parsedTemp) && parsedTemp > 0 ? parsedTemp : 0.85;
+    const cfg: PetConfig = {
+      provider: this.provider,
+      baseUrl: this.baseUrl.trim(),
+      model: this.model.trim(),
+      apiKey: this.apiKey.trim(),
+      temperature: temperature,
+      maxTokens: this.initial.maxTokens,
+      persona: this.initial.persona,
+      nameUser: trimmedUser.length > 0 ? trimmedUser.substring(0, 8) : '你',
+      nameChar: trimmedChar.length > 0 ? trimmedChar.substring(0, 8) : '她',
+      remindOn: this.initial.remindOn
+    };
+    this.onSave(cfg);
+  }
+
+  build() {
+    Column() {
+      Row() {
+        Text('设置')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Blank()
+        Text('×')
+          .fontSize(22)
+          .fontColor(PET_INK_SOFT)
+          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 8 })
+
+      Scroll() {
+        Column({ space: 10 }) {
+          Text('服务商')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+            .width('100%')
+            .textAlign(TextAlign.Start)
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(PET_PROVIDERS, (preset: ProviderPreset) => {
+              Text(preset.label)
+                .fontSize(10)
+                .fontColor(this.activePreset === preset.key ? '#FFFFFF' : PET_INK)
+                .backgroundColor(this.activePreset === preset.key ? PET_PINK_DEEP : '#F2EAF3')
+                .borderRadius(10)
+                .padding({ left: 9, right: 9, top: 5, bottom: 5 })
+                .margin({ right: 6, bottom: 6 })
+                .onClick(() => {
+                  this.chooseProvider(preset);
+                })
+            }, (preset: ProviderPreset): string => preset.key)
+          }
+          .width('100%')
+
+          SettingField({
+            label: '你的名字',
+            fieldValue: this.nameUser,
+            placeholder: '你',
+            isSecret: false,
+            onValue: (value: string) => {
+              this.nameUser = value;
+            }
+          })
+          SettingField({
+            label: '她的名字',
+            fieldValue: this.nameChar,
+            placeholder: '阿绫',
+            isSecret: false,
+            onValue: (value: string) => {
+              this.nameChar = value;
+            }
+          })
+          SettingField({
+            label: '接口地址',
+            fieldValue: this.baseUrl,
+            placeholder: 'https://api.deepseek.com/v1',
+            isSecret: false,
+            onValue: (value: string) => {
+              this.baseUrl = value;
+            }
+          })
+          SettingField({
+            label: '模型',
+            fieldValue: this.model,
+            placeholder: 'deepseek-chat',
+            isSecret: false,
+            onValue: (value: string) => {
+              this.model = value;
+            }
+          })
+          SettingField({
+            label: 'API Key',
+            fieldValue: this.apiKey,
+            placeholder: 'sk-...',
+            isSecret: true,
+            onValue: (value: string) => {
+              this.apiKey = value;
+            }
+          })
+          SettingField({
+            label: '温度（0.1 - 1.5）',
+            fieldValue: this.tempText,
+            placeholder: '0.85',
+            isSecret: false,
+            onValue: (value: string) => {
+              this.tempText = value;
+            }
+          })
+
+          Text('Key 只存在本机，不会上传。没填 Key 时走本地台词库。')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+            .lineHeight(14)
+            .width('100%')
+            .margin({ top: 2, bottom: 4 })
+        }
+        .width('100%')
+        .padding({ right: 2 })
+      }
+      .layoutWeight(1)
+      .scrollBar(BarState.Off)
+
+      Row({ space: 10 }) {
+        Button('取消')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(13)
+          .fontColor(PET_INK)
+          .backgroundColor('#F2EAF3')
+          .borderRadius(12)
+          .onClick(() => {
+            this.onClose();
+          })
+        Button('保存')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(13)
+          .fontColor('#FFFFFF')
+          .backgroundColor(PET_PINK_DEEP)
+          .borderRadius(12)
+          .onClick(() => {
+            this.submit();
+          })
+      }
+      .width('100%')
+      .margin({ top: 10 })
+    }
+    .width('92%')
+    .height('84%')
+    .padding(16)
+    .backgroundColor(PET_SURFACE)
+    .border({ width: 3, color: PET_INK })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
+    .onClick(() => {
+    })
+  }
+}
+
+@Component
+export struct MemoryPanel {
+  @Prop memories: PetMemory[];
+  onClose: () => void = () => {
+  };
+  onClear: () => void = () => {
+  };
+
+  build() {
+    Column() {
+      Row() {
+        Text('记忆')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Text('她记得 ' + this.memories.length.toString() + ' 件事')
+          .fontSize(10)
+          .fontColor(PET_GRAY)
+          .margin({ left: 8 })
+        Blank()
+        Text('×')
+          .fontSize(22)
+          .fontColor(PET_INK_SOFT)
+          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 10 })
+
+      if (this.memories.length === 0) {
+        Column() {
+          Text('（还没有。）')
+            .fontSize(12)
+            .fontColor(PET_INK_SOFT)
+          Text('你跟她说点什么，我就记住了。')
+            .fontSize(10)
+            .fontColor(PET_GRAY)
+            .margin({ top: 6 })
+        }
+        .layoutWeight(1)
+        .justifyContent(FlexAlign.Center)
+      } else {
+        Scroll() {
+          Column({ space: 8 }) {
+            ForEach(this.memories, (item: PetMemory, index: number) => {
+              Row() {
+                Text('·')
+                  .fontSize(12)
+                  .fontColor(PET_PINK_DEEP)
+                Text(item.text)
+                  .fontSize(12)
+                  .fontColor(PET_INK)
+                  .lineHeight(18)
+                  .layoutWeight(1)
+                  .margin({ left: 4 })
+              }
+              .width('100%')
+              .alignItems(VerticalAlign.Top)
+              .padding(9)
+              .backgroundColor('#FFFFFF')
+              .border({ width: 1.2, color: '#E6DEE8' })
+              .borderRadius(10)
+            }, (item: PetMemory, index: number): string => item.ts.toString() + '_' + index.toString())
+          }
+          .width('100%')
+          .padding({ right: 2 })
+        }
+        .layoutWeight(1)
+        .scrollBar(BarState.Off)
+      }
+
+      Row({ space: 10 }) {
+        Button('清空')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(13)
+          .fontColor(PET_PINK_DEEP)
+          .backgroundColor('#F9EAF1')
+          .borderRadius(12)
+          .onClick(() => {
+            this.onClear();
+          })
+        Button('关闭')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(13)
+          .fontColor(PET_INK)
+          .backgroundColor('#F2EAF3')
+          .borderRadius(12)
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+      .margin({ top: 10 })
+    }
+    .width('92%')
+    .height('70%')
+    .padding(16)
+    .backgroundColor(PET_SURFACE)
+    .border({ width: 3, color: PET_INK })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
+    .onClick(() => {
+    })
+  }
+}
+
+@Component
+export struct OutfitPanel {
+  onClose: () => void = () => {
+  };
+
+  build() {
+    Column() {
+      Row() {
+        Text('换装')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Blank()
+        Text('×')
+          .fontSize(22)
+          .fontColor(PET_INK_SOFT)
+          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+
+      Text('现在用的是参考图里抠出来的立绘。')
+        .fontSize(11)
+        .fontColor(PET_INK_SOFT)
+        .width('100%')
+        .margin({ top: 10 })
+
+      Row() {
+        Column({ space: 6 }) {
+          Image($r('app.media.bust'))
+            .height(132)
+            .objectFit(ImageFit.Contain)
+          Text('半身 · 中格')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Center)
+
+        Column({ space: 6 }) {
+          Image($r('app.media.body'))
+            .height(132)
+            .objectFit(ImageFit.Contain)
+          Text('全身 · 小人')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Center)
+
+        Column({ space: 6 }) {
+          Image($r('app.media.head'))
+            .height(132)
+            .objectFit(ImageFit.Contain)
+          Text('侧脸 · 书签')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Center)
+      }
+      .width('100%')
+      .padding({ top: 14, bottom: 12 })
+      .alignItems(VerticalAlign.Top)
+
+      Text('想换装：把新的立绘放进 resources/base/media，替换 bust.png / body.png / head.png 即可。')
+        .fontSize(10)
+        .fontColor(PET_INK_SOFT)
+        .lineHeight(16)
+        .width('100%')
+
+      Blank()
+
+      Button('知道了')
+        .width('100%')
+        .height(38)
+        .fontSize(13)
+        .fontColor('#FFFFFF')
+        .backgroundColor(PET_PINK_DEEP)
+        .borderRadius(12)
+        .margin({ top: 10 })
+        .onClick(() => {
+          this.onClose();
+        })
+    }
+    .width('92%')
+    .height('66%')
+    .padding(16)
+    .backgroundColor(PET_SURFACE)
+    .border({ width: 3, color: PET_INK })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
+    .onClick(() => {
+    })
+  }
+}
+
+@Component
+export struct MenuPanel {
+  @Prop mode: string;
+  @Prop remindOn: boolean;
+  onClose: () => void = () => {
+  };
+  onSpeak: () => void = () => {
+  };
+  onMode: (mode: string) => void = () => {
+  };
+  onToggleRemind: (enabled: boolean) => void = () => {
+  };
+  onSettings: () => void = () => {
+  };
+  onMemory: () => void = () => {
+  };
+  onOutfit: () => void = () => {
+  };
+  onDesktop: () => void = () => {
+  };
+  onClear: () => void = () => {
+  };
+
+  build() {
+    Column() {
+      Row() {
+        Text('菜单')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Blank()
+        Text('×')
+          .fontSize(22)
+          .fontColor(PET_INK_SOFT)
+          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 10 })
+
+      Row({ space: 8 }) {
+        Text('漫画')
+          .fontSize(11)
+          .fontColor(this.mode === 'paper' ? '#FFFFFF' : PET_INK)
+          .backgroundColor(this.mode === 'paper' ? PET_INK : '#F2EAF3')
+          .borderRadius(12)
+          .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+          .onClick(() => {
+            this.onMode('paper');
+          })
+        Text('小人')
+          .fontSize(11)
+          .fontColor(this.mode === 'chibi' ? '#FFFFFF' : PET_INK)
+          .backgroundColor(this.mode === 'chibi' ? PET_INK : '#F2EAF3')
+          .borderRadius(12)
+          .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+          .onClick(() => {
+            this.onMode('chibi');
+          })
+        Text('书签')
+          .fontSize(11)
+          .fontColor(this.mode === 'bookmark' ? '#FFFFFF' : PET_INK)
+          .backgroundColor(this.mode === 'bookmark' ? PET_INK : '#F2EAF3')
+          .borderRadius(12)
+          .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+          .onClick(() => {
+            this.onMode('bookmark');
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 10 })
+
+      Row() {
+        Column({ space: 2 }) {
+          Text('说话')
+            .fontSize(13)
+            .fontColor(PET_INK)
+          Text('回到漫画页，点你的格子')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .onClick(() => {
+          this.onSpeak();
+        })
+        Text('›')
+          .fontSize(18)
+          .fontColor(PET_GRAY)
+      }
+      .width('100%')
+      .padding({ top: 8, bottom: 8 })
+
+      Divider().color('#E6DEE8')
+
+      Row() {
+        Column({ space: 2 }) {
+          Text('按时提醒我喝水 / 起来走走')
+            .fontSize(12)
+            .fontColor(PET_INK)
+          Text('她走过来冒一句话，不回应就降频')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.remindOn })
+          .selectedColor(PET_PINK_DEEP)
+          .onChange((isOn: boolean) => {
+            this.onToggleRemind(isOn);
+          })
+      }
+      .width('100%')
+      .padding({ top: 10, bottom: 10 })
+
+      Divider().color('#E6DEE8')
+
+      Row() {
+        Text('形象 / 换装')
+          .fontSize(12)
+          .fontColor(PET_INK)
+          .layoutWeight(1)
+          .padding({ top: 11, bottom: 11 })
+          .onClick(() => {
+            this.onOutfit();
+          })
+        Text('›')
+          .fontSize(18)
+          .fontColor(PET_GRAY)
+      }
+      .width('100%')
+
+      Divider().color('#E6DEE8')
+
+      Row() {
+        Column({ space: 2 }) {
+          Text('桌面宠物 / Q版卡片')
+            .fontSize(12)
+            .fontColor(PET_INK)
+          Text('让她一直留在桌面上，按时冒话')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .padding({ top: 9, bottom: 9 })
+        .onClick(() => {
+          this.onDesktop();
+        })
+        Text('›')
+          .fontSize(18)
+          .fontColor(PET_GRAY)
+      }
+      .width('100%')
+
+      Divider().color('#E6DEE8')
+
+      Row() {
+        Text('记忆')
+          .fontSize(12)
+          .fontColor(PET_INK)
+          .layoutWeight(1)
+          .padding({ top: 11, bottom: 11 })
+          .onClick(() => {
+            this.onMemory();
+          })
+        Text('›')
+          .fontSize(18)
+          .fontColor(PET_GRAY)
+      }
+      .width('100%')
+
+      Divider().color('#E6DEE8')
+
+      Row() {
+        Text('设置')
+          .fontSize(12)
+          .fontColor(PET_INK)
+          .layoutWeight(1)
+          .padding({ top: 11, bottom: 11 })
+          .onClick(() => {
+            this.onSettings();
+          })
+        Text('›')
+          .fontSize(18)
+          .fontColor(PET_GRAY)
+      }
+      .width('100%')
+
+      Divider().color('#E6DEE8')
+
+      Text('清空对话与记忆')
+        .fontSize(12)
+        .fontColor(PET_PINK_DEEP)
+        .width('100%')
+        .padding({ top: 13, bottom: 13 })
+        .onClick(() => {
+          this.onClear();
+        })
+    }
+    .width('88%')
+    .padding(16)
+    .backgroundColor(PET_SURFACE)
+    .border({ width: 3, color: PET_INK })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
+    .onClick(() => {
+    })
+  }
+}
+
+@Component
+export struct DesktopPanel {
+  @Prop charName: string;
+  onClose: () => void = () => {
+  };
+  onAddWidget: () => void = () => {
+  };
+  onSyncWidget: () => void = () => {
+  };
+
+  build() {
+    Column() {
+      Row() {
+        Text('桌面宠物')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Blank()
+        Text('×')
+          .fontSize(22)
+          .fontColor(PET_INK_SOFT)
+          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+
+      Row({ space: 14 }) {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Image($r('app.media.body'))
+            .height('76%')
+            .objectFit(ImageFit.Contain)
+            .margin({ bottom: 18 })
+          Column() {
+            Text(this.charName)
+              .fontSize(9)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(PET_INK)
+          }
+          .backgroundColor('#F2FCF9FB')
+          .borderRadius(4)
+          .padding({ left: 4, right: 4, top: 1, bottom: 1 })
+          .align(Alignment.TopStart)
+          .margin({ top: 8, left: 8 })
+        }
+        .width(112)
+        .height(184)
+        .backgroundColor('#FCEBF3')
+        .border({ width: 2.5, color: PET_INK })
+        .borderRadius(16)
+        .clip(true)
+
+        Column({ space: 6 }) {
+          Text('Q 版桌宠卡片')
+            .fontSize(13)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(PET_INK)
+          Text('把她放到系统桌面，不用打开应用也能看见她。')
+            .fontSize(10)
+            .fontColor(PET_INK_SOFT)
+            .lineHeight(16)
+          Text('卡片每分钟看一次时间，到点会自己换台词。')
+            .fontSize(10)
+            .fontColor(PET_INK_SOFT)
+            .lineHeight(16)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+      }
+      .width('100%')
+      .margin({ top: 12 })
+
+      Text('提醒时间')
+        .fontSize(10)
+        .fontWeight(FontWeight.Bold)
+        .fontColor(PET_INK)
+        .width('100%')
+        .margin({ top: 14 })
+      Text('10:00 / 14:00 / 16:30 喝水 · 11:30 / 17:30 吃饭 · 22:00 安慰 · 23:10 催睡')
+        .fontSize(10)
+        .fontColor(PET_INK_SOFT)
+        .lineHeight(16)
+        .width('100%')
+        .margin({ top: 4 })
+
+      Text('说明：鸿蒙手机不允许普通应用把窗口悬浮在其他应用上方；全局悬浮窗只对 PC / 2in1 和系统应用开放。桌面卡片是普通应用能获得的最接近“桌宠常驻”的系统能力。')
+        .fontSize(9)
+        .fontColor(PET_GRAY)
+        .lineHeight(14)
+        .width('100%')
+        .margin({ top: 12 })
+
+      Blank()
+
+      Row({ space: 10 }) {
+        Button('同步台词')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(12)
+          .fontColor(PET_INK)
+          .backgroundColor('#F2EAF3')
+          .borderRadius(12)
+          .onClick(() => {
+            this.onSyncWidget();
+          })
+        Button('添加到桌面')
+          .layoutWeight(1.3)
+          .height(38)
+          .fontSize(12)
+          .fontColor('#FFFFFF')
+          .backgroundColor(PET_PINK_DEEP)
+          .borderRadius(12)
+          .onClick(() => {
+            this.onAddWidget();
+          })
+      }
+      .width('100%')
+      .margin({ top: 10 })
+    }
+    .width('92%')
+    .height('76%')
+    .padding(16)
+    .backgroundColor(PET_SURFACE)
+    .border({ width: 3, color: PET_INK })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
+    .onClick(() => {
+    })
+  }
+}
+

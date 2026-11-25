@@ -1,0 +1,32 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "漫画桌宠手机版"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "一页会说话的漫画"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "漫画桌宠"
+    },
+    {
+      "name": "EntryFormAbility_desc",
+      "value": "桌面 Q 版桌宠"
+    },
+    {
+      "name": "EntryFormAbility_label",
+      "value": "漫画桌宠卡片"
+    },
+    {
+      "name": "widget_display_name",
+      "value": "Q版桌宠"
+    },
+    {
+      "name": "widget_desc",
+      "value": "阿绫住在桌面上，按时提醒你喝水吃饭"
+    }
+  ]
+}
