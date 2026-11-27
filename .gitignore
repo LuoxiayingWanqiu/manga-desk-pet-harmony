@@ -11,3 +11,6 @@
 **/.test
 /.appanalyzer
 /.cache
+# 本地密钥种子，禁止提交
+/entry/src/main/resources/rawfile/api_key.txt
+**/api_key.txt

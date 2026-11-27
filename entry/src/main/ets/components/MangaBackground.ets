@@ -130,13 +130,13 @@ export struct MangaBackground {
     ctx.strokeStyle = PET_INK;
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(PANEL_INSET, youBottom - 6);
-    ctx.lineTo(w - PANEL_INSET, youBottom + 6);
+    ctx.moveTo(PANEL_INSET, youBottom);
+    ctx.lineTo(w - PANEL_INSET, youBottom);
     ctx.stroke();
 
     ctx.beginPath();
-    ctx.moveTo(PANEL_INSET, herBottom - 6);
-    ctx.lineTo(w - PANEL_INSET, herBottom + 6);
+    ctx.moveTo(PANEL_INSET, herBottom);
+    ctx.lineTo(w - PANEL_INSET, herBottom);
     ctx.stroke();
 
     ctx.beginPath();

@@ -9,7 +9,7 @@ const C_SKY: string = '#FCEBF3';
 @Entry(storage)
 @Component
 struct PetCard {
-  @LocalStorageProp('name') petName: string = '阿绫';
+  @LocalStorageProp('name') petName: string = '高松灯';
   @LocalStorageProp('count') petCount: string = '第一次见面';
   @LocalStorageProp('bubble') savedBubble: string = '点我，跟你说说话。';
   @State reminder: string = '';

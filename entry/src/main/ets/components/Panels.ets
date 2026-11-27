@@ -2,13 +2,21 @@ import {
   PET_GRAY,
   PET_INK,
   PET_INK_SOFT,
+  PET_PERSONA,
   PET_PROVIDERS,
   PET_PINK_DEEP,
   PET_SURFACE,
   PetConfig,
-  PetMemory,
+  PetMessage,
   ProviderPreset
 } from '../model/PetModels';
+
+function clockText(ts: number): string {
+  const date = new Date(ts);
+  const hour = date.getHours();
+  const minute = date.getMinutes();
+  return (hour < 10 ? '0' : '') + hour.toString() + ':' + (minute < 10 ? '0' : '') + minute.toString();
+}
 
 @Component
 struct SettingField {
@@ -152,7 +160,7 @@ export struct SettingsPanel {
           SettingField({
             label: '她的名字',
             fieldValue: this.nameChar,
-            placeholder: '阿绫',
+            placeholder: '高松灯',
             isSecret: false,
             onValue: (value: string) => {
               this.nameChar = value;
@@ -180,7 +188,7 @@ export struct SettingsPanel {
             label: 'API Key',
             fieldValue: this.apiKey,
             placeholder: 'sk-...',
-            isSecret: true,
+            isSecret: false,
             onValue: (value: string) => {
               this.apiKey = value;
             }
@@ -195,7 +203,22 @@ export struct SettingsPanel {
             }
           })
 
-          Text('Key 只存在本机，不会上传。没填 Key 时走本地台词库。')
+          Row() {
+            Text('清空 Key')
+              .fontSize(10)
+              .fontColor(PET_PINK_DEEP)
+              .padding({ top: 2, bottom: 2 })
+              .onClick(() => {
+                this.apiKey = '';
+              })
+            Blank()
+            Text('保存时为空即删除')
+              .fontSize(9)
+              .fontColor(PET_GRAY)
+          }
+          .width('100%')
+
+          Text('Key 保存在应用私有文件 api_key.txt，发消息时才读取，不会上传；留空保存会删除。')
             .fontSize(9)
             .fontColor(PET_GRAY)
             .lineHeight(14)
@@ -247,7 +270,8 @@ export struct SettingsPanel {
 
 @Component
 export struct MemoryPanel {
-  @Prop memories: PetMemory[];
+  @Prop messages: PetMessage[];
+  @Prop charName: string;
   onClose: () => void = () => {
   };
   onClear: () => void = () => {
@@ -260,7 +284,7 @@ export struct MemoryPanel {
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor(PET_INK)
-        Text('她记得 ' + this.memories.length.toString() + ' 件事')
+        Text('共 ' + this.messages.length.toString() + ' 条对话')
           .fontSize(10)
           .fontColor(PET_GRAY)
           .margin({ left: 8 })
@@ -276,12 +300,12 @@ export struct MemoryPanel {
       .width('100%')
       .padding({ bottom: 10 })
 
-      if (this.memories.length === 0) {
+      if (this.messages.length === 0) {
         Column() {
-          Text('（还没有。）')
+          Text('（还没有对话记录。）')
             .fontSize(12)
             .fontColor(PET_INK_SOFT)
-          Text('你跟她说点什么，我就记住了。')
+          Text('跟她说句话，就会出现在这里。')
             .fontSize(10)
             .fontColor(PET_GRAY)
             .margin({ top: 6 })
@@ -291,25 +315,34 @@ export struct MemoryPanel {
       } else {
         Scroll() {
           Column({ space: 8 }) {
-            ForEach(this.memories, (item: PetMemory, index: number) => {
-              Row() {
-                Text('·')
-                  .fontSize(12)
-                  .fontColor(PET_PINK_DEEP)
+            ForEach(this.messages.slice().reverse(), (item: PetMessage, index: number) => {
+              Column() {
+                Row() {
+                  Text(item.role === 'user' ? '你' : this.charName)
+                    .fontSize(9)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(item.role === 'user' ? PET_PINK_DEEP : PET_INK)
+                  Blank()
+                  Text(clockText(item.ts))
+                    .fontSize(8)
+                    .fontColor(PET_GRAY)
+                }
+                .width('100%')
+
                 Text(item.text)
                   .fontSize(12)
                   .fontColor(PET_INK)
                   .lineHeight(18)
-                  .layoutWeight(1)
-                  .margin({ left: 4 })
+                  .width('100%')
+                  .margin({ top: 4 })
               }
               .width('100%')
-              .alignItems(VerticalAlign.Top)
+              .alignItems(HorizontalAlign.Start)
               .padding(9)
-              .backgroundColor('#FFFFFF')
+              .backgroundColor(item.role === 'user' ? '#FFF5FA' : '#FFFFFF')
               .border({ width: 1.2, color: '#E6DEE8' })
               .borderRadius(10)
-            }, (item: PetMemory, index: number): string => item.ts.toString() + '_' + index.toString())
+            }, (item: PetMessage, index: number): string => item.ts.toString() + '_' + index.toString())
           }
           .width('100%')
           .padding({ right: 2 })
@@ -789,6 +822,115 @@ export struct DesktopPanel {
     }
     .width('92%')
     .height('76%')
+    .padding(16)
+    .backgroundColor(PET_SURFACE)
+    .border({ width: 3, color: PET_INK })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
+    .onClick(() => {
+    })
+  }
+}
+
+@Component
+export struct PersonaPanel {
+  @Prop initialPersona: string;
+  onSave: (persona: string) => void = () => {
+  };
+  onClose: () => void = () => {
+  };
+  @State text: string = '';
+
+  aboutToAppear(): void {
+    this.text = this.initialPersona;
+  }
+
+  private submit(): void {
+    this.onSave(this.text.trim());
+  }
+
+  build() {
+    Column() {
+      Row() {
+        Text('性格')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Blank()
+        Text('×')
+          .fontSize(22)
+          .fontColor(PET_INK_SOFT)
+          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+
+      Text('这段话会作为系统提示词的第一段发给模型，决定她是什么样的人、怎么说话。')
+        .fontSize(9)
+        .fontColor(PET_GRAY)
+        .lineHeight(14)
+        .width('100%')
+        .margin({ top: 6, bottom: 10 })
+
+      TextArea({ text: this.text, placeholder: '例如：你叫高松灯，说话短，有一点自己的脾气……' })
+        .layoutWeight(1)
+        .width('100%')
+        .fontSize(12)
+        .fontColor(PET_INK)
+        .placeholderColor('#B9AFBE')
+        .backgroundColor('#FFFFFF')
+        .border({ width: 1.4, color: PET_INK })
+        .borderRadius(10)
+        .padding(10)
+        .onChange((value: string) => {
+          this.text = value;
+        })
+
+      Row() {
+        Text('恢复默认')
+          .fontSize(10)
+          .fontColor(PET_GRAY)
+          .padding({ top: 10, bottom: 2 })
+          .onClick(() => {
+            this.text = PET_PERSONA;
+          })
+        Blank()
+        Text(this.text.length.toString() + ' 字')
+          .fontSize(9)
+          .fontColor(PET_GRAY)
+          .padding({ top: 10, bottom: 2 })
+      }
+      .width('100%')
+
+      Row({ space: 10 }) {
+        Button('取消')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(13)
+          .fontColor(PET_INK)
+          .backgroundColor('#F2EAF3')
+          .borderRadius(12)
+          .onClick(() => {
+            this.onClose();
+          })
+        Button('保存')
+          .layoutWeight(1)
+          .height(38)
+          .fontSize(13)
+          .fontColor('#FFFFFF')
+          .backgroundColor(PET_PINK_DEEP)
+          .borderRadius(12)
+          .onClick(() => {
+            this.submit();
+          })
+      }
+      .width('100%')
+      .margin({ top: 8 })
+    }
+    .width('92%')
+    .height('72%')
     .padding(16)
     .backgroundColor(PET_SURFACE)
     .border({ width: 3, color: PET_INK })

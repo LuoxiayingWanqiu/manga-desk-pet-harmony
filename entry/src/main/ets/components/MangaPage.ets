@@ -26,6 +26,14 @@ export struct MangaPage {
   @Prop msgTotal: number;
   @Prop memTotal: number;
   @Prop phase: number;
+  @Prop personaText: string;
+  @Prop emotion: string;
+  @Prop showHistory: boolean;
+  @Prop choices: string[];
+  onPickChoice: (text: string) => void = () => {
+  };
+  onBackLatest: () => void = () => {
+  };
   onTapYou: () => void = () => {
   };
   onDraftChange: (value: string) => void = () => {
@@ -44,6 +52,8 @@ export struct MangaPage {
   };
   onOpenMenu: () => void = () => {
   };
+  onOpenPersona: () => void = () => {
+  };
 
   private breathScaleX(): number {
     return 1 + 0.004 * Math.sin(this.phase);
@@ -57,22 +67,29 @@ export struct MangaPage {
     return 1.6 * Math.sin(this.phase);
   }
 
-  private noteLines(): string[] {
-    const lines: string[] = [];
-    if (this.msgTotal > 0) {
-      lines.push('第 ' + this.msgTotal.toString() + ' 次对话');
-    } else {
-      lines.push('第一次见面');
+  private faceImage(): Resource {
+    if (this.emotion === '开心') {
+      return $r('app.media.happy');
     }
-    if (this.memTotal > 0) {
-      lines.push('她记得 ' + this.memTotal.toString() + ' 件事');
-    } else {
-      lines.push('她还什么都不记得');
+    if (this.emotion === '害羞') {
+      return $r('app.media.shy');
     }
-    if (this.replyText.length === 0 && !this.typing) {
-      lines.push('点上面那一格，跟她说话');
+    if (this.emotion === '喜欢') {
+      return $r('app.media.like');
     }
-    return lines;
+    if (this.emotion === '可爱') {
+      return $r('app.media.cute');
+    }
+    if (this.emotion === '呼喊') {
+      return $r('app.media.shout');
+    }
+    if (this.emotion === '严肃') {
+      return $r('app.media.serious');
+    }
+    if (this.emotion === '沉思') {
+      return $r('app.media.think');
+    }
+    return $r('app.media.cold');
   }
 
   private replyDisplay(): string {
@@ -215,11 +232,11 @@ export struct MangaPage {
             })
           }
           .layoutWeight(1)
-          .margin({ left: 8 })
+          .margin({ left: 18 })
         }
         .width('100%')
         .layoutWeight(PET_WEIGHT_YOU)
-        .padding({ left: 9, right: 12, top: 12, bottom: 8 })
+        .padding({ left: 26, right: 12, top: 12, bottom: 8 })
         .alignItems(VerticalAlign.Center)
         .onClick(() => {
           if (!this.editing) {
@@ -228,15 +245,25 @@ export struct MangaPage {
         })
 
         Stack({ alignContent: Alignment.Bottom }) {
-          Image($r('app.media.bust'))
-            .height('94%')
-            .objectFit(ImageFit.Contain)
-            .scale({ x: this.breathScaleX(), y: this.breathScaleY() })
-            .translate({ y: this.bobOffset() })
-            .align(Alignment.Bottom)
-            .onClick(() => {
-              this.onTapHer();
-            })
+          Stack() {
+            Image(this.faceImage())
+              .width('100%')
+              .height('100%')
+              .objectFit(ImageFit.Contain)
+          }
+          .width('100%')
+          .aspectRatio(1.563)
+          .scale({
+            x: this.breathScaleX() * 1.5,
+            y: this.breathScaleY() * 1.5,
+            centerX: '50%',
+            centerY: '100%'
+          })
+          .translate({ y: this.bobOffset() })
+          .align(Alignment.Bottom)
+          .onClick(() => {
+            this.onTapHer();
+          })
 
           Column() {
           }
@@ -307,36 +334,112 @@ export struct MangaPage {
             .height('100%')
             .hitTestBehavior(HitTestMode.Transparent)
           }
+
+          if (this.showHistory) {
+            Stack({ alignContent: Alignment.End }) {
+              Text('›')
+                .fontSize(24)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(PET_INK)
+                .textAlign(TextAlign.Center)
+                .width(34)
+                .height(34)
+                .backgroundColor('#F2FFFFFF')
+                .border({ width: 2, color: PET_INK })
+                .borderRadius(17)
+                .margin({ right: 8 })
+                .onClick(() => {
+                  this.onBackLatest();
+                })
+            }
+            .width('100%')
+            .height('100%')
+            .hitTestBehavior(HitTestMode.Transparent)
+          }
+
+          if (!this.showHistory && this.choices.length > 0) {
+            Stack({ alignContent: Alignment.BottomEnd }) {
+              Column({ space: 4 }) {
+                ForEach(this.choices, (item: string, index: number) => {
+                  Text(item)
+                    .fontSize(9)
+                    .fontColor(Color.White)
+                    .backgroundColor(PET_INK)
+                    .borderRadius(4)
+                    .padding({ left: 7, right: 7, top: 4, bottom: 4 })
+                    .maxLines(1)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    .constraintSize({ maxWidth: 150 })
+                    .onClick(() => {
+                      this.onPickChoice(item);
+                    })
+                }, (item: string, index: number) => index.toString() + '_' + item)
+              }
+              .alignItems(HorizontalAlign.End)
+              .margin({ right: 8, bottom: 10 })
+            }
+            .width('100%')
+            .height('100%')
+            .hitTestBehavior(HitTestMode.Transparent)
+          }
         }
         .width('100%')
         .layoutWeight(PET_WEIGHT_HER)
         .clip(true)
 
         Row() {
-          Column({ space: 2 }) {
-            Text('旁白')
-              .fontSize(9)
-              .fontWeight(FontWeight.Bold)
+          Column({ space: 3 }) {
+            Row() {
+              Text('性格')
+                .fontSize(9)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(PET_GRAY)
+              Blank()
+              Text('修改')
+                .fontSize(9)
+                .fontColor(PET_PINK_DEEP)
+            }
+            .width('100%')
+
+            Text(this.personaText.length > 0 ? this.personaText : '（点这里写下她是个什么样的人）')
+              .fontSize(10)
+              .fontColor(PET_INK_SOFT)
+              .lineHeight(14)
+              .maxLines(3)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+
+            Text('第 ' + this.msgTotal.toString() + ' 次对话 · 记得 ' +
+              this.memTotal.toString() + ' 件事')
+              .fontSize(8)
               .fontColor(PET_GRAY)
-            ForEach(this.noteLines(), (line: string, index: number) => {
-              Text(line)
-                .fontSize(11)
-                .fontColor(PET_INK_SOFT)
-                .lineHeight(17)
-                .maxLines(1)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }, (line: string, index: number): string => index.toString() + '_' + line)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
           }
           .width('54%')
           .height('100%')
           .alignItems(HorizontalAlign.Start)
           .padding({ left: 13, right: 8, top: 9, bottom: 6 })
+          .onClick(() => {
+            this.onOpenPersona();
+          })
 
-          Stack({ alignContent: Alignment.Bottom }) {
-            Image($r('app.media.head'))
-              .width('100%')
-              .height('100%')
-              .objectFit(ImageFit.Cover)
+          Stack({ alignContent: Alignment.Center }) {
+            Column() {
+              Text(this.innerDisplay())
+                .fontSize(9)
+                .fontColor(PET_INK)
+                .lineHeight(13)
+                .maxLines(3)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .textAlign(TextAlign.Center)
+                .width('100%')
+            }
+            .width('100%')
+            .alignItems(HorizontalAlign.Center)
+            .padding({ left: 12, right: 12, top: 18, bottom: 8 })
+
             Row() {
               Text('内心')
                 .fontSize(8)
@@ -347,20 +450,6 @@ export struct MangaPage {
             .borderRadius(3)
             .padding({ left: 5, right: 5, top: 1, bottom: 1 })
             .position({ x: 7, y: 6 })
-
-            Column() {
-              Text(this.innerDisplay())
-                .fontSize(9)
-                .fontColor(PET_INK)
-                .lineHeight(13)
-                .maxLines(3)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-            }
-            .width('100%')
-            .alignItems(HorizontalAlign.Start)
-            .padding({ left: 7, right: 7, top: 5, bottom: 6 })
-            .backgroundColor('#EBFCF9FB')
-            .align(Alignment.Bottom)
           }
           .width('46%')
           .height('100%')

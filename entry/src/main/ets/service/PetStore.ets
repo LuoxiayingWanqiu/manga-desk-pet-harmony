@@ -2,6 +2,7 @@ import { preferences } from '@kit.ArkData';
 import { common } from '@kit.AbilityKit';
 import {
   ChatTurn,
+  ChatRound,
   PetConfig,
   PetMemory,
   PetMessage,
@@ -9,6 +10,7 @@ import {
   createDefaultConfig,
   createDefaultReminderState
 } from '../model/PetModels';
+import { KeyStore } from './KeyStore';
 
 const PREF_NAME: string = 'manga_desk_pet';
 const KEY_CONFIG: string = 'config';
@@ -32,8 +34,10 @@ export class PetStore {
   private memories: PetMemory[] = [];
   private reminder: ReminderState = createDefaultReminderState();
   private msgTotal: number = 0;
+  private context: common.Context | undefined = undefined;
 
   async init(context: common.Context): Promise<void> {
+    this.context = context;
     this.prefs = await preferences.getPreferences(context, PREF_NAME);
     if (this.prefs === undefined) {
       return;
@@ -42,6 +46,11 @@ export class PetStore {
     if (typeof configRaw === 'string' && configRaw.length > 0) {
       this.loadConfig(configRaw);
     }
+    // apiKey 以文件为准；旧版本存在配置 JSON 里的 key 迁移到文件。
+    if (!KeyStore.has(context) && this.config.apiKey.length > 0) {
+      KeyStore.save(context, this.config.apiKey);
+    }
+    this.config.apiKey = KeyStore.load(context);
     const messagesRaw = await this.prefs.get(KEY_MESSAGES, '');
     if (typeof messagesRaw === 'string' && messagesRaw.length > 0) {
       this.loadMessages(messagesRaw);
@@ -101,7 +110,9 @@ export class PetStore {
           role: typeof item.role === 'string' ? item.role : 'user',
           text: typeof item.text === 'string' ? item.text : '',
           emotion: typeof item.emotion === 'string' ? item.emotion : '',
-          ts: typeof item.ts === 'number' ? item.ts : 0
+          ts: typeof item.ts === 'number' ? item.ts : 0,
+          inner: typeof item.inner === 'string' ? item.inner : '',
+          raw: typeof item.raw === 'string' ? item.raw : ''
         };
         out.push(msg);
       }
@@ -175,7 +186,26 @@ export class PetStore {
 
   updateConfig(cfg: PetConfig): void {
     this.config = cfg;
-    this.persist(KEY_CONFIG, JSON.stringify(cfg));
+    if (this.context !== undefined) {
+      KeyStore.save(this.context, cfg.apiKey);
+    }
+    this.persist(KEY_CONFIG, JSON.stringify(this.copyWithoutKey(cfg)));
+  }
+
+  private copyWithoutKey(base: PetConfig): PetConfig {
+    const cfg: PetConfig = {
+      provider: base.provider,
+      baseUrl: base.baseUrl,
+      model: base.model,
+      apiKey: '',
+      temperature: base.temperature,
+      maxTokens: base.maxTokens,
+      persona: base.persona,
+      nameUser: base.nameUser,
+      nameChar: base.nameChar,
+      remindOn: base.remindOn
+    };
+    return cfg;
   }
 
   getMsgTotal(): number {
@@ -188,6 +218,46 @@ export class PetStore {
 
   getMemories(): PetMemory[] {
     return this.memories.slice();
+  }
+
+  getMessages(): PetMessage[] {
+    return this.messages.slice();
+  }
+
+  // 把「用户一句 + 角色一句」拼成一轮，供左右滑动回看使用。
+  getRounds(): ChatRound[] {
+    const out: ChatRound[] = [];
+    let userText = '';
+    let userTs = 0;
+    for (let i = 0; i < this.messages.length; i++) {
+      const item = this.messages[i];
+      if (item.role === 'user') {
+        userText = item.text;
+        userTs = item.ts;
+      } else {
+        const round: ChatRound = {
+          yourText: userText,
+          reply: item.text,
+          emotion: item.emotion,
+          inner: typeof item.inner === 'string' ? item.inner : '',
+          ts: item.ts
+        };
+        out.push(round);
+        userText = '';
+        userTs = 0;
+      }
+    }
+    if (userText.length > 0) {
+      const pending: ChatRound = {
+        yourText: userText,
+        reply: '',
+        emotion: '',
+        inner: '',
+        ts: userTs
+      };
+      out.push(pending);
+    }
+    return out;
   }
 
   latestMemory(): string {
@@ -213,19 +283,21 @@ export class PetStore {
       const item = this.messages[i];
       const turn: ChatTurn = {
         role: item.role,
-        content: item.text
+        content: typeof item.raw === 'string' && item.raw.length > 0 ? item.raw : item.text
       };
       out.push(turn);
     }
     return out;
   }
 
-  addMessage(role: string, text: string, emotion: string): void {
+  addMessage(role: string, text: string, emotion: string, inner: string = '', raw: string = ''): void {
     const msg: PetMessage = {
       role: role,
       text: text,
       emotion: emotion,
-      ts: Date.now()
+      ts: Date.now(),
+      inner: inner,
+      raw: raw
     };
     this.messages.push(msg);
     if (this.messages.length > MESSAGE_CAP) {

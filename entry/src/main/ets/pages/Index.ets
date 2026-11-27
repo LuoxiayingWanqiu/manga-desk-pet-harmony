@@ -1,22 +1,29 @@
 import { common, Want } from '@kit.AbilityKit';
 import { formInfo, formProvider } from '@kit.FormKit';
+import { componentSnapshot } from '@kit.ArkUI';
+import { image } from '@kit.ImageKit';
 import {
   ChatTurn,
+  ChatRound,
+  PET_PERSONA,
   PET_PINK_DEEP,
   PET_PAPER,
   PetConfig,
   PetMemory,
+  PetMessage,
   ReminderHit,
   createDefaultConfig
 } from '../model/PetModels';
 import { AiService } from '../service/AiService';
-import { guessEmotion, innerThought, localReply, shouldRemember } from '../service/Lines';
+import { innerThought, localReply, shouldRemember } from '../service/Lines';
+import { innerKeyOf, resolveEmotion, splitEmotion } from '../service/Emotions';
+import { splitChoices } from '../service/Choices';
 import { PetStore } from '../service/PetStore';
 import { ReminderService } from '../service/ReminderService';
 import { MangaPage } from '../components/MangaPage';
 import { ChibiStage } from '../components/ChibiStage';
 import { BookmarkStage } from '../components/BookmarkStage';
-import { DesktopPanel, MemoryPanel, MenuPanel, OutfitPanel, SettingsPanel } from '../components/Panels';
+import { DesktopPanel, MemoryPanel, MenuPanel, OutfitPanel, PersonaPanel, SettingsPanel } from '../components/Panels';
 import { WidgetBridge, WidgetPayload } from '../service/WidgetBridge';
 
 @Entry
@@ -28,19 +35,27 @@ struct Index {
   @State reply: string = '';
   @State replyTag: string = '';
   @State inner: string = '';
-  @State expr: string = 'neutral';
+  @State expr: string = '冷淡';
+  @State choices: string[] = [];
   @State typing: boolean = false;
   @State editing: boolean = false;
   @State draft: string = '';
   @State msgTotal: number = 0;
   @State memTotal: number = 0;
   @State memories: PetMemory[] = [];
+  @State messages: PetMessage[] = [];
+  @State historyOffset: number = 0;
+  @State flipPixel: image.PixelMap | undefined = undefined;
+  @State flipAngle: number = 0;
+  @State flipShade: number = 0;
+  @State flipForward: boolean = true;
   @State phase: number = 0;
   @State showMenu: boolean = false;
   @State showSettings: boolean = false;
   @State showMemory: boolean = false;
   @State showOutfit: boolean = false;
   @State showDesktop: boolean = false;
+  @State showPersona: boolean = false;
 
   private store: PetStore = new PetStore();
   private appContext: common.UIAbilityContext | undefined = undefined;
@@ -50,6 +65,7 @@ struct Index {
   private startedAt: number = Date.now();
   private lastPoll: number = 0;
   private pendingKey: string = '';
+  private flipping: boolean = false;
   private ready: boolean = false;
 
   aboutToAppear(): void {
@@ -76,6 +92,7 @@ struct Index {
       this.msgTotal = this.store.getMsgTotal();
       this.memTotal = this.store.getMemoryCount();
       this.memories = this.store.getMemories();
+    this.messages = this.store.getMessages();
       this.greet();
       this.syncWidget();
     } catch (error) {
@@ -85,6 +102,34 @@ struct Index {
   }
 
   private greet(): void {
+    const msgs = this.store.getMessages();
+    // 有对话就回到最近一轮，不显示寒暄语
+    let aiIndex = -1;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'assistant') {
+        aiIndex = i;
+        break;
+      }
+    }
+    if (aiIndex >= 0) {
+      const ai = msgs[aiIndex];
+      let youText = '';
+      for (let i = aiIndex - 1; i >= 0; i--) {
+        if (msgs[i].role === 'user') {
+          youText = msgs[i].text;
+          break;
+        }
+      }
+      const innerStored = typeof ai.inner === 'string' ? ai.inner : '';
+      this.yourText = youText;
+      this.reply = ai.text;
+      this.replyTag = '';
+      this.expr = resolveEmotion(ai.text, ai.emotion);
+      this.inner = innerStored.length > 0 ? innerStored : innerThought(innerKeyOf(this.expr));
+      this.typing = false;
+      this.choices = [];
+      return;
+    }
     if (this.msgTotal === 0) {
       this.reply = '第一次见。最上面那一格是我给你留的位置，点一下就能说话。';
       this.exprDefault();
@@ -114,7 +159,130 @@ struct Index {
     }
   }
 
+  private viewRound(): ChatRound | undefined {
+    if (this.historyOffset <= 0) {
+      return undefined;
+    }
+    const list = this.store.getRounds();
+    const index = list.length - 1 - this.historyOffset;
+    if (index < 0) {
+      return undefined;
+    }
+    return list[index];
+  }
+
+  private displayYour(): string {
+    const round = this.viewRound();
+    return round === undefined ? this.yourText : round.yourText;
+  }
+
+  private displayReply(): string {
+    const round = this.viewRound();
+    return round === undefined ? this.reply : round.reply;
+  }
+
+  private displayTag(): string {
+    const round = this.viewRound();
+    return round === undefined ? this.replyTag : '';
+  }
+
+  private displayInner(): string {
+    const round = this.viewRound();
+    if (round === undefined) {
+      return this.inner;
+    }
+    if (round.inner.length > 0) {
+      return round.inner;
+    }
+    return innerThought(innerKeyOf(round.emotion));
+  }
+
+  private displayEmotion(): string {
+    const round = this.viewRound();
+    if (round === undefined) {
+      return this.expr;
+    }
+    return round.emotion.length > 0 ? round.emotion : '冷淡';
+  }
+
+  private flipTo(forward: boolean, action: () => void): void {
+    if (this.flipping) {
+      action();
+      return;
+    }
+    this.flipping = true;
+    componentSnapshot.get('page_root').then((pixel: image.PixelMap) => {
+      // 先把旧画面盖成一张"纸"，再在纸下面切换内容，最后让纸转走
+      this.flipPixel = pixel;
+      this.flipAngle = 0;
+      this.flipShade = 0;
+      this.flipForward = forward;
+      action();
+      this.getUIContext().animateTo({ duration: 460, curve: Curve.EaseInOut }, () => {
+        this.flipAngle = forward ? 95 : -95;
+        this.flipShade = 0.35;
+      });
+      setTimeout(() => {
+        const old = this.flipPixel;
+        this.flipPixel = undefined;
+        this.flipping = false;
+        if (old !== undefined) {
+          old.release();
+        }
+      }, 480);
+    }).catch(() => {
+      action();
+      this.flipping = false;
+    });
+  }
+
+  private goOlder(): void {
+    if (this.mode !== 'paper' || this.editing) {
+      return;
+    }
+    this.touch();
+    const total = this.store.getRounds().length;
+    if (total <= 0) {
+      return;
+    }
+    if (this.historyOffset >= total - 1) {
+      this.getUIContext().getPromptAction().showToast({
+        message: '已经是最早的一轮了'
+      });
+      return;
+    }
+    this.flipTo(true, () => {
+      this.historyOffset += 1;
+    });
+  }
+
+  private goNewer(): void {
+    if (this.mode !== 'paper' || this.editing) {
+      return;
+    }
+    this.touch();
+    if (this.historyOffset > 0) {
+      this.flipTo(false, () => {
+        this.historyOffset -= 1;
+      });
+    }
+  }
+
+  private backToLatest(): void {
+    if (this.historyOffset > 0) {
+      this.flipTo(false, () => {
+        this.historyOffset = 0;
+      });
+    }
+  }
+
   private startEdit(): void {
+    if (this.historyOffset > 0) {
+      this.getUIContext().getPromptAction().showToast({
+        message: '左滑回到最新一轮才能说话'
+      });
+      return;
+    }
     this.touch();
     if (this.mode !== 'paper') {
       this.mode = 'paper';
@@ -135,6 +303,14 @@ struct Index {
     this.draft = '';
   }
 
+  private pickChoice(text: string): void {
+    if (this.historyOffset > 0) {
+      return;
+    }
+    this.draft = text;
+    this.send();
+  }
+
   private send(): void {
     const text = this.draft.trim();
     this.editing = false;
@@ -143,12 +319,14 @@ struct Index {
       return;
     }
     this.touch();
+    this.historyOffset = 0;
     this.requestSeq += 1;
     this.yourText = text;
     this.reply = '';
     this.replyTag = '';
     this.inner = '';
-    this.typing = true;
+    this.typing = false;
+    this.choices = [];
     this.store.addMessage('user', text, '');
     if (shouldRemember(text)) {
       this.store.addMemory(text, 'auto');
@@ -156,13 +334,15 @@ struct Index {
     this.msgTotal = this.store.getMsgTotal();
     this.memTotal = this.store.getMemoryCount();
     this.memories = this.store.getMemories();
+    this.messages = this.store.getMessages();
     this.ask(text);
   }
 
   private async ask(text: string): Promise<void> {
     const seq = this.requestSeq;
     if (this.config.apiKey.trim().length === 0) {
-      this.typeReply(localReply(text), seq);
+      const text2 = localReply(text);
+      this.commitReply(text2, resolveEmotion(text2, ''), text2);
       return;
     }
     const turns = this.store.recentTurns(8);
@@ -182,7 +362,22 @@ struct Index {
       if (seq !== this.requestSeq) {
         return;
       }
-      this.typeReply(answer, seq);
+      const picked = splitChoices(answer);
+      const parsed = splitEmotion(picked.text);
+      const label = resolveEmotion(parsed.text, parsed.emotion);
+      const options: string[] = [];
+      for (let i = 0; i < picked.choices.length; i++) {
+        if (picked.choices[i].length > 0) {
+          options.push(picked.choices[i]);
+        }
+      }
+      // 翻页期间新内容藏在截图下面，翻完直接就是完整样子，不逐字显示
+      this.flipTo(false, () => {
+        if (seq === this.requestSeq) {
+          this.commitReply(parsed.text, label, answer);
+          this.choices = options;
+        }
+      });
     } catch (error) {
       if (seq !== this.requestSeq) {
         return;
@@ -193,44 +388,27 @@ struct Index {
       }
       this.typing = false;
       this.reply = '（连不上模型：' + message + '）';
-      this.expr = 'sad';
-      this.store.addMessage('assistant', this.reply, 'sad');
+      this.expr = '冷淡';
+      this.inner = innerThought('neutral');
+      this.store.addMessage('assistant', this.reply, '冷淡', this.inner);
       this.msgTotal = this.store.getMsgTotal();
     }
   }
 
-  private typeReply(full: string, seq: number): void {
-    let cleaned = full.trim();
-    if (cleaned.length === 0) {
-      cleaned = '……';
-    }
-    let index = 0;
-    const step = (): void => {
-      if (seq !== this.requestSeq) {
-        return;
-      }
-      index = Math.min(cleaned.length, index + 1);
-      this.reply = cleaned.substring(0, index);
-      if (index < cleaned.length) {
-        setTimeout(step, 24);
-      } else {
-        this.finishReply(cleaned);
-      }
-    };
-    step();
-  }
-
-  private finishReply(full: string): void {
+  private commitReply(text: string, label: string, raw: string = ''): void {
     this.typing = false;
-    this.reply = full;
-    this.expr = guessEmotion(full);
-    this.inner = innerThought(this.expr);
-    this.store.addMessage('assistant', full, this.expr);
+    this.replyTag = '';
+    this.reply = text;
+    this.expr = label;
+    this.inner = innerThought(innerKeyOf(label));
+    this.store.addMessage('assistant', text, label, this.inner, raw);
     this.msgTotal = this.store.getMsgTotal();
     this.memTotal = this.store.getMemoryCount();
     this.memories = this.store.getMemories();
+    this.messages = this.store.getMessages();
     this.syncWidget();
   }
+
 
   private tick(): void {
     this.phase = (this.phase + 0.055) % 6.2832;
@@ -264,16 +442,17 @@ struct Index {
     this.draft = '';
     this.typing = false;
     this.pendingKey = hit.key;
+    this.historyOffset = 0;
     this.reply = hit.text;
     this.replyTag = '提醒';
     if (hit.key === 'sleep') {
-      this.expr = 'sleepy';
+      this.expr = '沉思';
     } else if (hit.key === 'comfort') {
-      this.expr = 'think';
+      this.expr = '沉思';
     } else {
-      this.expr = 'smile';
+      this.expr = '开心';
     }
-    this.inner = innerThought(this.expr);
+    this.inner = innerThought(innerKeyOf(this.expr));
     this.syncWidget();
   }
 
@@ -377,6 +556,7 @@ struct Index {
   private openMemoryPanel(): void {
     this.showMenu = false;
     this.memories = this.store.getMemories();
+    this.messages = this.store.getMessages();
     this.memTotal = this.store.getMemoryCount();
     this.showMemory = true;
   }
@@ -384,6 +564,22 @@ struct Index {
   private openOutfitPanel(): void {
     this.showMenu = false;
     this.showOutfit = true;
+  }
+
+  private openPersonaPanel(): void {
+    this.showMenu = false;
+    this.showPersona = true;
+  }
+
+  private savePersona(text: string): void {
+    const cfg = this.copyConfig(this.config);
+    cfg.persona = text.length > 0 ? text : PET_PERSONA;
+    this.config = cfg;
+    this.store.updateConfig(cfg);
+    this.showPersona = false;
+    this.getUIContext().getPromptAction().showToast({
+      message: '性格已保存，下一句生效。'
+    });
   }
 
   private confirmClear(): void {
@@ -413,13 +609,15 @@ struct Index {
     this.reply = '都忘了。我们重新开始。';
     this.replyTag = '';
     this.inner = '（……刚才那些，都不算数了吗。）';
-    this.expr = 'sad';
+    this.expr = '冷淡';
     this.typing = false;
     this.editing = false;
     this.draft = '';
     this.msgTotal = 0;
     this.memTotal = 0;
     this.memories = [];
+    this.messages = [];
+    this.historyOffset = 0;
     this.pendingKey = '';
     this.showMemory = false;
     this.syncWidget();
@@ -465,7 +663,8 @@ struct Index {
         this.showMemory = false;
       })
       MemoryPanel({
-        memories: this.memories,
+        messages: this.messages,
+        charName: this.config.nameChar,
         onClose: () => {
           this.showMemory = false;
         },
@@ -492,6 +691,31 @@ struct Index {
       OutfitPanel({
         onClose: () => {
           this.showOutfit = false;
+        }
+      })
+    }
+    .width('100%')
+    .height('100%')
+  }
+
+  @Builder
+  personaOverlay() {
+    Stack({ alignContent: Alignment.Center }) {
+      Column() {
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor('#66000000')
+      .onClick(() => {
+        this.showPersona = false;
+      })
+      PersonaPanel({
+        initialPersona: this.config.persona,
+        onSave: (persona: string) => {
+          this.savePersona(persona);
+        },
+        onClose: () => {
+          this.showPersona = false;
         }
       })
     }
@@ -585,16 +809,26 @@ struct Index {
         MangaPage({
           userName: this.config.nameUser,
           charName: this.config.nameChar,
-          yourText: this.yourText,
-          replyText: this.reply,
-          replyTag: this.replyTag,
-          innerText: this.inner,
-          typing: this.typing,
-          editing: this.editing,
+          yourText: this.displayYour(),
+          replyText: this.displayReply(),
+          replyTag: this.displayTag(),
+          innerText: this.displayInner(),
+          typing: this.historyOffset > 0 ? false : this.typing,
+          editing: this.historyOffset > 0 ? false : this.editing,
           draft: this.draft,
           msgTotal: this.msgTotal,
           memTotal: this.memTotal,
           phase: this.phase,
+          personaText: this.config.persona,
+          emotion: this.displayEmotion(),
+          showHistory: this.historyOffset > 0,
+          choices: this.historyOffset > 0 ? [] : this.choices,
+          onPickChoice: (text: string) => {
+            this.pickChoice(text);
+          },
+          onBackLatest: () => {
+            this.backToLatest();
+          },
           onTapYou: () => {
             this.startEdit();
           },
@@ -621,6 +855,9 @@ struct Index {
           },
           onOpenMenu: () => {
             this.showMenu = true;
+          },
+          onOpenPersona: () => {
+            this.openPersonaPanel();
           }
         })
       } else if (this.mode === 'chibi') {
@@ -661,6 +898,31 @@ struct Index {
         })
       }
 
+      if (this.flipPixel !== undefined) {
+        Stack() {
+          Image(this.flipPixel)
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Fill)
+          Column()
+            .width('100%')
+            .height('100%')
+            .backgroundColor('#000000')
+            .opacity(this.flipShade)
+        }
+        .width('100%')
+        .height('100%')
+        .rotate({
+          y: 1,
+          angle: this.flipAngle,
+          centerX: this.flipForward ? '100%' : '0%',
+          centerY: '50%',
+          perspective: 1200
+        })
+        .shadow({ radius: 18, color: '#33000000', offsetX: this.flipForward ? -10 : 10, offsetY: 0 })
+        .hitTestBehavior(HitTestMode.None)
+      }
+
       if (this.showSettings) {
         this.settingsOverlay()
       }
@@ -669,6 +931,9 @@ struct Index {
       }
       if (this.showOutfit) {
         this.outfitOverlay()
+      }
+      if (this.showPersona) {
+        this.personaOverlay()
       }
       if (this.showDesktop) {
         this.desktopOverlay()
@@ -680,5 +945,16 @@ struct Index {
     .width('100%')
     .height('100%')
     .backgroundColor(PET_PAPER)
+    .id('page_root')
+    .gesture(
+      PanGesture({ direction: PanDirection.Horizontal, distance: 6 })
+        .onActionEnd((event: GestureEvent) => {
+          if (event.offsetX > 42) {
+            this.goOlder();
+          } else if (event.offsetX < -42) {
+            this.goNewer();
+          }
+        })
+    )
   }
 }

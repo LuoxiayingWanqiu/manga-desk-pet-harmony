@@ -15,7 +15,7 @@ const KEY_FORMS: string = 'form_ids';
 
 function defaultPayload(): WidgetPayload {
   const payload: WidgetPayload = {
-    name: '阿绫',
+    name: '高松灯',
     count: '第一次见面',
     bubble: '点我，跟你说说话。',
     updated: 0

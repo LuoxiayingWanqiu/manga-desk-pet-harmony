@@ -1,5 +1,6 @@
 import { http } from '@kit.NetworkKit';
-import { ChatTurn, PetConfig } from '../model/PetModels';
+import { ChatTurn, PET_PERSONA, PetConfig } from '../model/PetModels';
+import { emotionInstruction } from './Emotions';
 
 interface AiMessageDto {
   role: string;
@@ -37,29 +38,63 @@ function completionsUrl(baseUrl: string): string {
   return base + '/chat/completions';
 }
 
-function buildBody(config: PetConfig, turns: ChatTurn[], digest: string): ChatRequestBody {
-  const messages: AiMessageDto[] = [];
-  let persona = config.persona;
+// 字段一：性格。写成 system 消息，决定她是谁、怎么说话。
+function buildPersonality(config: PetConfig, digest: string): string {
+  const nameChar = config.nameChar.trim().length > 0 ? config.nameChar.trim() : '她';
+  const nameUser = config.nameUser.trim().length > 0 ? config.nameUser.trim() : '你';
+  const persona = config.persona.trim().length > 0 ? config.persona.trim() : PET_PERSONA;
+  let text = '你的名字是「' + nameChar + '」，你称呼对方为「' + nameUser + '」。\n' + persona;
   if (digest.length > 0) {
-    persona = persona + '\n你记得这些事：' + digest;
+    text = text + '\n你记得这些事：' + digest;
   }
-  const systemMessage: AiMessageDto = {
-    role: 'system',
-    content: persona
-  };
-  messages.push(systemMessage);
+  text = text + '\n' + emotionInstruction() +
+    '\n回复正文之后，另起三行，按顺序给出三句玩家可能说的话，格式严格为：\n' +
+    '【选项1：…】最希望玩家说的、你听了会高兴的一句\n' +
+    '【选项2：…】听了没太大感觉的一句\n' +
+    '【选项3：…】你不喜欢、但玩家可能会说的一句\n' +
+    '三句都用玩家口吻，每句不超过 18 个字，不要加引号，不要解释。\n' +
+    '示例：\n' +
+    '【表情：冷淡】\n' +
+    '【选项1：我在，慢慢说。】\n' +
+    '【选项2：哦，这样啊。】\n' +
+    '【选项3：随便你。】\n' +
+    '注意：每一次回复都必须同时带表情标签和三行选项，缺一不可，不要省略。';
+  return text;
+}
+
+// 字段二：对话历史。按原顺序追加为 messages。
+function buildHistory(turns: ChatTurn[]): AiMessageDto[] {
+  const out: AiMessageDto[] = [];
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i];
     const item: AiMessageDto = {
       role: turn.role,
       content: turn.content
     };
-    messages.push(item);
+    out.push(item);
+  }
+  return out;
+}
+
+function buildBody(config: PetConfig, turns: ChatTurn[], digest: string): ChatRequestBody {
+  const messages: AiMessageDto[] = [];
+  const systemMessage: AiMessageDto = {
+    role: 'system',
+    content: buildPersonality(config, digest)
+  };
+  messages.push(systemMessage);
+  const history = buildHistory(turns);
+  for (let i = 0; i < history.length; i++) {
+    messages.push(history[i]);
   }
   const temperature = Number.isFinite(config.temperature) && config.temperature > 0 ?
     config.temperature : 0.85;
-  const maxTokens = Number.isFinite(config.maxTokens) && config.maxTokens > 0 ?
-    config.maxTokens : 220;
+  let maxTokens = Number.isFinite(config.maxTokens) && config.maxTokens > 0 ?
+    config.maxTokens : 360;
+  // 回复正文加表情和三句推荐选项后，过低的上限会把选项截断，旧配置也一并抬到 360
+  if (maxTokens < 360) {
+    maxTokens = 360;
+  }
   const body: ChatRequestBody = {
     model: config.model,
     messages: messages,

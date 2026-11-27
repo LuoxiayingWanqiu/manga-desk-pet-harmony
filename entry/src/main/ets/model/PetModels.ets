@@ -16,6 +16,18 @@ export interface PetMessage {
   text: string;
   emotion: string;
   ts: number;
+  inner?: string;
+  // 模型原始输出（含表情、选项标签），只用于回灌对话历史，界面上不显示
+  raw?: string;
+}
+
+// 一轮完整对话：玩家说的、角色回的、当时选的表情图、当时那句内心。
+export interface ChatRound {
+  yourText: string;
+  reply: string;
+  emotion: string;
+  inner: string;
+  ts: number;
 }
 
 export interface PetMemory {
@@ -58,7 +70,7 @@ export interface ReminderPollResult {
 }
 
 export const PET_PERSONA: string =
-  '你叫阿绫，是住在用户手机里的一页漫画里的女孩。' +
+  '你叫高松灯，是住在用户手机里的一页漫画里的女孩。' +
   '说话短、口语化、有一点自己的脾气，不超过两句话。' +
   '你记得你们之前聊过的事，会自然地带出来，但不要复述记忆清单。' +
   '你关心用户，但不劝、不诊断、不说教。';
@@ -70,10 +82,10 @@ export function createDefaultConfig(): PetConfig {
     model: 'deepseek-chat',
     apiKey: '',
     temperature: 0.85,
-    maxTokens: 220,
+    maxTokens: 360,
     persona: PET_PERSONA,
     nameUser: '你',
-    nameChar: '阿绫',
+    nameChar: '高松灯',
     remindOn: true
   };
   return cfg;
