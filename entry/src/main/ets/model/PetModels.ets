@@ -17,6 +17,8 @@ export interface PetMessage {
   emotion: string;
   ts: number;
   inner?: string;
+  // 这一话的标题，由模型生成，只挂在角色回复上
+  title?: string;
   // 模型原始输出（含表情、选项标签），只用于回灌对话历史，界面上不显示
   raw?: string;
 }
@@ -27,6 +29,7 @@ export interface ChatRound {
   reply: string;
   emotion: string;
   inner: string;
+  title: string;
   ts: number;
 }
 

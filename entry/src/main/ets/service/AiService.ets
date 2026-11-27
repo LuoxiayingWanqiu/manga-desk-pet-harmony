@@ -1,6 +1,6 @@
 import { http } from '@kit.NetworkKit';
 import { ChatTurn, PET_PERSONA, PetConfig } from '../model/PetModels';
-import { emotionInstruction } from './Emotions';
+import { emotionInstruction, penguinInstruction } from './Emotions';
 
 interface AiMessageDto {
   role: string;
@@ -39,7 +39,7 @@ function completionsUrl(baseUrl: string): string {
 }
 
 // 字段一：性格。写成 system 消息，决定她是谁、怎么说话。
-function buildPersonality(config: PetConfig, digest: string): string {
+function buildPersonality(config: PetConfig, digest: string, story: string): string {
   const nameChar = config.nameChar.trim().length > 0 ? config.nameChar.trim() : '她';
   const nameUser = config.nameUser.trim().length > 0 ? config.nameUser.trim() : '你';
   const persona = config.persona.trim().length > 0 ? config.persona.trim() : PET_PERSONA;
@@ -47,18 +47,28 @@ function buildPersonality(config: PetConfig, digest: string): string {
   if (digest.length > 0) {
     text = text + '\n你记得这些事：' + digest;
   }
-  text = text + '\n' + emotionInstruction() +
-    '\n回复正文之后，另起三行，按顺序给出三句玩家可能说的话，格式严格为：\n' +
+  if (story.length > 0) {
+    text = text + '\n' + story;
+  }
+  text = text + '\n先另起一行写「【标题：…】」，用不超过 10 个字概括这一话的内容，' +
+    '不要书名号，不要解释。\n' +
+    '\n' + emotionInstruction() +
+    '\n' + penguinInstruction() +
+    '\n正文之后另起一行，写「【内心：…】」，用第一人称写出你没说出口的真实想法，不超过 25 个字，不要解释。\n' +
+    '再另起三行，按顺序给出三句玩家可能说的话，格式严格为：\n' +
     '【选项1：…】最希望玩家说的、你听了会高兴的一句\n' +
     '【选项2：…】听了没太大感觉的一句\n' +
     '【选项3：…】你不喜欢、但玩家可能会说的一句\n' +
     '三句都用玩家口吻，每句不超过 18 个字，不要加引号，不要解释。\n' +
     '示例：\n' +
+    '【标题：雨天的伞】\n' +
     '【表情：冷淡】\n' +
+    '【企鹅：冷淡】\n' +
+    '【内心：他今天好像有点不一样。】\n' +
     '【选项1：我在，慢慢说。】\n' +
     '【选项2：哦，这样啊。】\n' +
     '【选项3：随便你。】\n' +
-    '注意：每一次回复都必须同时带表情标签和三行选项，缺一不可，不要省略。';
+    '注意：每一次回复都必须同时带标题、表情、企鹅表情、内心和三行选项，缺一不可，不要省略。';
   return text;
 }
 
@@ -76,11 +86,11 @@ function buildHistory(turns: ChatTurn[]): AiMessageDto[] {
   return out;
 }
 
-function buildBody(config: PetConfig, turns: ChatTurn[], digest: string): ChatRequestBody {
+function buildBody(config: PetConfig, turns: ChatTurn[], digest: string, story: string): ChatRequestBody {
   const messages: AiMessageDto[] = [];
   const systemMessage: AiMessageDto = {
     role: 'system',
-    content: buildPersonality(config, digest)
+    content: buildPersonality(config, digest, story)
   };
   messages.push(systemMessage);
   const history = buildHistory(turns);
@@ -106,7 +116,7 @@ function buildBody(config: PetConfig, turns: ChatTurn[], digest: string): ChatRe
 }
 
 export class AiService {
-  static async ask(config: PetConfig, turns: ChatTurn[], digest: string): Promise<string> {
+  static async requestChat(config: PetConfig, body: ChatRequestBody): Promise<string> {
     const request = http.createHttp();
     try {
       const headers: Record<string, string> = {
@@ -116,7 +126,7 @@ export class AiService {
       const options: http.HttpRequestOptions = {
         method: http.RequestMethod.POST,
         header: headers,
-        extraData: JSON.stringify(buildBody(config, turns, digest)),
+        extraData: JSON.stringify(body),
         expectDataType: http.HttpDataType.STRING,
         connectTimeout: 15000,
         readTimeout: 60000
@@ -146,5 +156,36 @@ export class AiService {
     } finally {
       request.destroy();
     }
+  }
+
+  static async ask(config: PetConfig, turns: ChatTurn[], digest: string,
+    story: string = ''): Promise<string> {
+    return AiService.requestChat(config, buildBody(config, turns, digest, story));
+  }
+
+  // 主回复漏掉推荐选项时的补救：单独再请求一次，只产出三行选项。
+  static async suggestChoices(config: PetConfig, turns: ChatTurn[]): Promise<string> {
+    const messages: AiMessageDto[] = [];
+    const system: AiMessageDto = {
+      role: 'system',
+      content: '你是对话选项生成器。根据给出的对话，只输出三行，不要任何解释：\n' +
+        '【选项1：…】对方说了会让你高兴的一句\n' +
+        '【选项2：…】你听了没太大感觉的一句\n' +
+        '【选项3：…】你不喜欢、但对方可能会说的一句\n' +
+        '三句都用对方（玩家）的口吻，每句不超过 18 个字。'
+    };
+    messages.push(system);
+    const history = buildHistory(turns);
+    for (let i = 0; i < history.length; i++) {
+      messages.push(history[i]);
+    }
+    const body: ChatRequestBody = {
+      model: config.model,
+      messages: messages,
+      temperature: 0.7,
+      max_tokens: 160,
+      stream: false
+    };
+    return AiService.requestChat(config, body);
   }
 }

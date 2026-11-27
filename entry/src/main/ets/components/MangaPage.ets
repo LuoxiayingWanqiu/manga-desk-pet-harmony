@@ -14,6 +14,7 @@ import { ReaderAvatar } from './ReaderAvatar';
 
 @Component
 export struct MangaPage {
+  @Prop chapterText: string;
   @Prop userName: string;
   @Prop charName: string;
   @Prop yourText: string;
@@ -26,7 +27,7 @@ export struct MangaPage {
   @Prop msgTotal: number;
   @Prop memTotal: number;
   @Prop phase: number;
-  @Prop personaText: string;
+  @Prop narration: string;
   @Prop emotion: string;
   @Prop showHistory: boolean;
   @Prop choices: string[];
@@ -42,17 +43,13 @@ export struct MangaPage {
   };
   onCancelEdit: () => void = () => {
   };
-  onTapHer: () => void = () => {
+  onOpenChibi: () => void = () => {
   };
-  onOpenOutfit: () => void = () => {
+  onOpenBookmark: () => void = () => {
   };
-  onOpenMemory: () => void = () => {
-  };
-  onOpenSettings: () => void = () => {
+  onInsertBookmark: () => void = () => {
   };
   onOpenMenu: () => void = () => {
-  };
-  onOpenPersona: () => void = () => {
   };
 
   private breathScaleX(): number {
@@ -115,32 +112,32 @@ export struct MangaPage {
       MangaBackground()
       Column() {
         Row() {
-          Text('第 1 话　第一次见面')
+          Text(this.chapterText)
             .fontSize(11)
             .fontWeight(FontWeight.Bold)
             .fontColor('#FFFFFF')
             .maxLines(1)
             .layoutWeight(1)
-          Text('换装')
+          Text('小人')
             .fontSize(10)
             .fontColor('#E2DCE4')
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .onClick(() => {
-              this.onOpenOutfit();
+              this.onOpenChibi();
             })
-          Text('记忆')
+          Text('书签')
             .fontSize(10)
             .fontColor('#E2DCE4')
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .onClick(() => {
-              this.onOpenMemory();
+              this.onOpenBookmark();
             })
-          Text('设置')
+          Text('插入书签')
             .fontSize(10)
-            .fontColor('#E2DCE4')
+            .fontColor('#FFD9EA')
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .onClick(() => {
-              this.onOpenSettings();
+              this.onInsertBookmark();
             })
           Text('≡')
             .fontSize(14)
@@ -261,9 +258,6 @@ export struct MangaPage {
           })
           .translate({ y: this.bobOffset() })
           .align(Alignment.Bottom)
-          .onClick(() => {
-            this.onTapHer();
-          })
 
           Column() {
           }
@@ -314,9 +308,6 @@ export struct MangaPage {
               .backgroundColor('#FFFFFF')
               .border({ width: 2.5, color: PET_INK })
               .borderRadius(15)
-              .onClick(() => {
-                this.onTapHer();
-              })
               Row() {
                 Polygon({ width: 20, height: 14 })
                   .points([[0, 0], [20, 0], [4, 14]])
@@ -362,7 +353,7 @@ export struct MangaPage {
               Column({ space: 4 }) {
                 ForEach(this.choices, (item: string, index: number) => {
                   Text(item)
-                    .fontSize(9)
+                    .fontSize(11)
                     .fontColor(Color.White)
                     .backgroundColor(PET_INK)
                     .borderRadius(4)
@@ -390,22 +381,20 @@ export struct MangaPage {
         Row() {
           Column({ space: 3 }) {
             Row() {
-              Text('性格')
+              Text('旁白')
                 .fontSize(9)
                 .fontWeight(FontWeight.Bold)
                 .fontColor(PET_GRAY)
               Blank()
-              Text('修改')
-                .fontSize(9)
-                .fontColor(PET_PINK_DEEP)
             }
             .width('100%')
 
-            Text(this.personaText.length > 0 ? this.personaText : '（点这里写下她是个什么样的人）')
-              .fontSize(10)
-              .fontColor(PET_INK_SOFT)
-              .lineHeight(14)
-              .maxLines(3)
+            Text(this.narration.length > 0 ? this.narration : '羽丘 · 花坛')
+              .fontSize(11)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(PET_INK)
+              .lineHeight(16)
+              .maxLines(2)
               .textOverflow({ overflow: TextOverflow.Ellipsis })
               .width('100%')
 
@@ -421,16 +410,13 @@ export struct MangaPage {
           .height('100%')
           .alignItems(HorizontalAlign.Start)
           .padding({ left: 13, right: 8, top: 9, bottom: 6 })
-          .onClick(() => {
-            this.onOpenPersona();
-          })
 
           Stack({ alignContent: Alignment.Center }) {
             Column() {
               Text(this.innerDisplay())
-                .fontSize(9)
+                .fontSize(12)
                 .fontColor(PET_INK)
-                .lineHeight(13)
+                .lineHeight(17)
                 .maxLines(3)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .textAlign(TextAlign.Center)

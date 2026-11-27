@@ -10,6 +10,7 @@ import {
   PetMessage,
   ProviderPreset
 } from '../model/PetModels';
+import { STORY_STAGES } from '../service/Story';
 
 function clockText(ts: number): string {
   const date = new Date(ts);
@@ -280,7 +281,7 @@ export struct MemoryPanel {
   build() {
     Column() {
       Row() {
-        Text('记忆')
+        Text('过往经历')
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
           .fontColor(PET_INK)
@@ -389,105 +390,6 @@ export struct MemoryPanel {
 }
 
 @Component
-export struct OutfitPanel {
-  onClose: () => void = () => {
-  };
-
-  build() {
-    Column() {
-      Row() {
-        Text('换装')
-          .fontSize(17)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(PET_INK)
-        Blank()
-        Text('×')
-          .fontSize(22)
-          .fontColor(PET_INK_SOFT)
-          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
-          .onClick(() => {
-            this.onClose();
-          })
-      }
-      .width('100%')
-
-      Text('现在用的是参考图里抠出来的立绘。')
-        .fontSize(11)
-        .fontColor(PET_INK_SOFT)
-        .width('100%')
-        .margin({ top: 10 })
-
-      Row() {
-        Column({ space: 6 }) {
-          Image($r('app.media.bust'))
-            .height(132)
-            .objectFit(ImageFit.Contain)
-          Text('半身 · 中格')
-            .fontSize(9)
-            .fontColor(PET_GRAY)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center)
-
-        Column({ space: 6 }) {
-          Image($r('app.media.body'))
-            .height(132)
-            .objectFit(ImageFit.Contain)
-          Text('全身 · 小人')
-            .fontSize(9)
-            .fontColor(PET_GRAY)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center)
-
-        Column({ space: 6 }) {
-          Image($r('app.media.head'))
-            .height(132)
-            .objectFit(ImageFit.Contain)
-          Text('侧脸 · 书签')
-            .fontSize(9)
-            .fontColor(PET_GRAY)
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Center)
-      }
-      .width('100%')
-      .padding({ top: 14, bottom: 12 })
-      .alignItems(VerticalAlign.Top)
-
-      Text('想换装：把新的立绘放进 resources/base/media，替换 bust.png / body.png / head.png 即可。')
-        .fontSize(10)
-        .fontColor(PET_INK_SOFT)
-        .lineHeight(16)
-        .width('100%')
-
-      Blank()
-
-      Button('知道了')
-        .width('100%')
-        .height(38)
-        .fontSize(13)
-        .fontColor('#FFFFFF')
-        .backgroundColor(PET_PINK_DEEP)
-        .borderRadius(12)
-        .margin({ top: 10 })
-        .onClick(() => {
-          this.onClose();
-        })
-    }
-    .width('92%')
-    .height('66%')
-    .padding(16)
-    .backgroundColor(PET_SURFACE)
-    .border({ width: 3, color: PET_INK })
-    .borderRadius(20)
-    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
-    .onClick(() => {
-    })
-  }
-}
-
-@Component
 export struct MenuPanel {
   @Prop mode: string;
   @Prop remindOn: boolean;
@@ -503,7 +405,9 @@ export struct MenuPanel {
   };
   onMemory: () => void = () => {
   };
-  onOutfit: () => void = () => {
+  onStory: () => void = () => {
+  };
+  onPersona: () => void = () => {
   };
   onDesktop: () => void = () => {
   };
@@ -607,23 +511,6 @@ export struct MenuPanel {
       Divider().color('#E6DEE8')
 
       Row() {
-        Text('形象 / 换装')
-          .fontSize(12)
-          .fontColor(PET_INK)
-          .layoutWeight(1)
-          .padding({ top: 11, bottom: 11 })
-          .onClick(() => {
-            this.onOutfit();
-          })
-        Text('›')
-          .fontSize(18)
-          .fontColor(PET_GRAY)
-      }
-      .width('100%')
-
-      Divider().color('#E6DEE8')
-
-      Row() {
         Column({ space: 2 }) {
           Text('桌面宠物 / Q版卡片')
             .fontSize(12)
@@ -647,7 +534,7 @@ export struct MenuPanel {
       Divider().color('#E6DEE8')
 
       Row() {
-        Text('记忆')
+        Text('过往经历')
           .fontSize(12)
           .fontColor(PET_INK)
           .layoutWeight(1)
@@ -660,6 +547,52 @@ export struct MenuPanel {
           .fontColor(PET_GRAY)
       }
       .width('100%')
+
+      Divider().color('#E6DEE8')
+
+      Row() {
+        Column({ space: 2 }) {
+          Text('剧情')
+            .fontSize(12)
+            .fontColor(PET_INK)
+          Text('看看你们走到哪一段了')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .onClick(() => {
+          this.onStory();
+        })
+        Text('›')
+          .fontSize(18)
+          .fontColor(PET_GRAY)
+      }
+      .width('100%')
+      .padding({ top: 10, bottom: 10 })
+
+      Divider().color('#E6DEE8')
+
+      Row() {
+        Column({ space: 2 }) {
+          Text('性格')
+            .fontSize(12)
+            .fontColor(PET_INK)
+          Text('她是个什么样的人，写在这里')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        .onClick(() => {
+          this.onPersona();
+        })
+        Text('›')
+          .fontSize(18)
+          .fontColor(PET_GRAY)
+      }
+      .width('100%')
+      .padding({ top: 10, bottom: 10 })
 
       Divider().color('#E6DEE8')
 
@@ -680,7 +613,7 @@ export struct MenuPanel {
 
       Divider().color('#E6DEE8')
 
-      Text('清空对话与记忆')
+      Text('撕毁对话与过往经历')
         .fontSize(12)
         .fontColor(PET_PINK_DEEP)
         .width('100%')
@@ -931,6 +864,126 @@ export struct PersonaPanel {
     }
     .width('92%')
     .height('72%')
+    .padding(16)
+    .backgroundColor(PET_SURFACE)
+    .border({ width: 3, color: PET_INK })
+    .borderRadius(20)
+    .shadow({ radius: 24, color: '#33000000', offsetX: 0, offsetY: 10 })
+    .onClick(() => {
+    })
+  }
+}
+
+@Component
+export struct StoryPanel {
+  @Prop stage: number;
+  onClose: () => void = () => {
+  };
+
+  private safeStage(): number {
+    if (this.stage < 0) {
+      return 0;
+    }
+    if (this.stage >= STORY_STAGES.length) {
+      return STORY_STAGES.length - 1;
+    }
+    return this.stage;
+  }
+
+  private percentText(): string {
+    const value = Math.round((this.safeStage() + 1) * 100 / STORY_STAGES.length);
+    return value.toString() + '%';
+  }
+
+  build() {
+    Column() {
+      Row() {
+        Text('剧情')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Blank()
+        Text('×')
+          .fontSize(22)
+          .fontColor(PET_INK_SOFT)
+          .padding({ left: 10, right: 4, top: 0, bottom: 4 })
+          .onClick(() => {
+            this.onClose();
+          })
+      }
+      .width('100%')
+      .padding({ bottom: 12 })
+
+      Text('地点：' + STORY_STAGES[this.safeStage()].location)
+        .fontSize(12)
+        .fontColor(PET_INK)
+        .width('100%')
+
+      Stack({ alignContent: Alignment.Start }) {
+        Row() {
+        }
+        .width('100%')
+        .height(10)
+        .backgroundColor('#EFE6F0')
+        .borderRadius(5)
+
+        Row() {
+        }
+        .width(this.percentText())
+        .height(10)
+        .backgroundColor(PET_PINK_DEEP)
+        .borderRadius(5)
+      }
+      .width('100%')
+      .height(10)
+      .margin({ top: 10 })
+
+      Text('第 ' + (this.safeStage() + 1).toString() + ' / ' + STORY_STAGES.length.toString() +
+        ' 段 · ' + STORY_STAGES[this.safeStage()].title)
+        .fontSize(12)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(PET_INK)
+        .width('100%')
+        .margin({ top: 10 })
+
+      if (this.safeStage() + 1 < STORY_STAGES.length) {
+        Column({ space: 4 }) {
+          Text('下一段：' + STORY_STAGES[this.safeStage() + 1].title)
+            .fontSize(11)
+            .fontColor(PET_INK_SOFT)
+          Text('继续和她说话就会往前推进；聊到「' +
+            STORY_STAGES[this.safeStage() + 1].keywords.join('、') + '」会快一些。')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+            .lineHeight(15)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .width('100%')
+        .margin({ top: 10 })
+      } else {
+        Text('已经走到最后一段了。')
+          .fontSize(11)
+          .fontColor(PET_INK_SOFT)
+          .width('100%')
+          .margin({ top: 10 })
+      }
+
+      Blank()
+
+      Button('知道了')
+        .width('100%')
+        .height(38)
+        .fontSize(13)
+        .fontColor('#FFFFFF')
+        .backgroundColor(PET_PINK_DEEP)
+        .borderRadius(12)
+        .margin({ top: 10 })
+        .onClick(() => {
+          this.onClose();
+        })
+    }
+    .width('88%')
+    .height('52%')
     .padding(16)
     .backgroundColor(PET_SURFACE)
     .border({ width: 3, color: PET_INK })

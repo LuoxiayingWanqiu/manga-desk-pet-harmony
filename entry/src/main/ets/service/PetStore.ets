@@ -11,6 +11,7 @@ import {
   createDefaultReminderState
 } from '../model/PetModels';
 import { KeyStore } from './KeyStore';
+import { penguinLabelFromKey } from './Emotions';
 
 const PREF_NAME: string = 'manga_desk_pet';
 const KEY_CONFIG: string = 'config';
@@ -18,6 +19,11 @@ const KEY_MESSAGES: string = 'messages';
 const KEY_MEMORIES: string = 'memories';
 const KEY_TOTAL: string = 'msg_total';
 const KEY_REMIND: string = 'remind_state';
+const KEY_PENGUIN: string = 'penguin';
+const KEY_BOOKMARK: string = 'bookmark_round';
+const KEY_BOOKMARKS: string = 'bookmark_slots';
+const KEY_STORY: string = 'story_stage';
+export const BOOKMARK_SLOTS: number = 5;
 
 const MESSAGE_CAP: number = 120;
 const MEMORY_CAP: number = 60;
@@ -33,6 +39,9 @@ export class PetStore {
   private messages: PetMessage[] = [];
   private memories: PetMemory[] = [];
   private reminder: ReminderState = createDefaultReminderState();
+  private penguin: string = 'cold';
+  private bookmarks: number[] = [-1, -1, -1, -1, -1];
+  private storyStage: number = 0;
   private msgTotal: number = 0;
   private context: common.Context | undefined = undefined;
 
@@ -70,6 +79,47 @@ export class PetStore {
     if (typeof remindRaw === 'string' && remindRaw.length > 0) {
       this.loadReminder(remindRaw);
     }
+    // 企鹅只留最近一张：读回来就是上一轮的样子
+    const penguinRaw = await this.prefs.get(KEY_PENGUIN, '');
+    if (typeof penguinRaw === 'string' && this.isPenguinKey(penguinRaw)) {
+      this.penguin = penguinRaw;
+    }
+    // 两个书签都只记轮次下标，不存对话内容
+    const slotsRaw = await this.prefs.get(KEY_BOOKMARKS, '');
+    if (typeof slotsRaw === 'string' && slotsRaw.length > 0) {
+      this.loadBookmarks(slotsRaw);
+    } else {
+      // 旧版本只有一个书签，迁移到书签 1
+      const oldRaw = await this.prefs.get(KEY_BOOKMARK, -1);
+      if (typeof oldRaw === 'number' && oldRaw >= 0) {
+        this.bookmarks[0] = oldRaw;
+        this.persist(KEY_BOOKMARKS, JSON.stringify(this.bookmarks));
+      }
+    }
+    // 暗线只存推进到第几段
+    const storyRaw = await this.prefs.get(KEY_STORY, 0);
+    if (typeof storyRaw === 'number' && storyRaw >= 0) {
+      this.storyStage = storyRaw;
+    }
+  }
+
+  private loadBookmarks(raw: string): void {
+    try {
+      const parsed = JSON.parse(raw) as number[];
+      if (!Array.isArray(parsed)) {
+        return;
+      }
+      for (let i = 0; i < BOOKMARK_SLOTS; i++) {
+        const value = parsed[i];
+        this.bookmarks[i] = typeof value === 'number' && value >= 0 ? value : -1;
+      }
+    } catch (error) {
+    }
+  }
+
+  private isPenguinKey(key: string): boolean {
+    return key === 'happy' || key === 'like' || key === 'cute' ||
+      key === 'shout' || key === 'cold' || key === 'sad';
   }
 
   private loadConfig(raw: string): void {
@@ -112,6 +162,7 @@ export class PetStore {
           emotion: typeof item.emotion === 'string' ? item.emotion : '',
           ts: typeof item.ts === 'number' ? item.ts : 0,
           inner: typeof item.inner === 'string' ? item.inner : '',
+          title: typeof item.title === 'string' ? item.title : '',
           raw: typeof item.raw === 'string' ? item.raw : ''
         };
         out.push(msg);
@@ -224,6 +275,44 @@ export class PetStore {
     return this.messages.slice();
   }
 
+  getPenguin(): string {
+    return this.penguin;
+  }
+
+  getStoryStage(): number {
+    return this.storyStage;
+  }
+
+  setStoryStage(stage: number): void {
+    if (stage < 0 || stage === this.storyStage) {
+      return;
+    }
+    this.storyStage = stage;
+    this.persist(KEY_STORY, stage.toString());
+  }
+
+  // 五个书签记录的轮次下标（从最早一轮数起），-1 表示未插入。
+  getBookmarks(): number[] {
+    return this.bookmarks.slice();
+  }
+
+  setBookmark(slot: number, roundIndex: number): void {
+    if (slot < 0 || slot >= BOOKMARK_SLOTS || roundIndex < 0 || this.bookmarks[slot] === roundIndex) {
+      return;
+    }
+    this.bookmarks[slot] = roundIndex;
+    this.persist(KEY_BOOKMARKS, JSON.stringify(this.bookmarks));
+  }
+
+  // 只保存最近一轮的企鹅表情，不保留过去的。
+  setPenguin(key: string): void {
+    if (!this.isPenguinKey(key) || key === this.penguin) {
+      return;
+    }
+    this.penguin = key;
+    this.persist(KEY_PENGUIN, key);
+  }
+
   // 把「用户一句 + 角色一句」拼成一轮，供左右滑动回看使用。
   getRounds(): ChatRound[] {
     const out: ChatRound[] = [];
@@ -240,6 +329,7 @@ export class PetStore {
           reply: item.text,
           emotion: item.emotion,
           inner: typeof item.inner === 'string' ? item.inner : '',
+          title: typeof item.title === 'string' ? item.title : '',
           ts: item.ts
         };
         out.push(round);
@@ -253,6 +343,7 @@ export class PetStore {
         reply: '',
         emotion: '',
         inner: '',
+        title: '',
         ts: userTs
       };
       out.push(pending);
@@ -279,24 +370,51 @@ export class PetStore {
   recentTurns(limit: number): ChatTurn[] {
     const out: ChatTurn[] = [];
     const start = Math.max(0, this.messages.length - limit);
+    let lastAssistant = -1;
+    for (let i = start; i < this.messages.length; i++) {
+      if (this.messages[i].role === 'assistant') {
+        lastAssistant = i;
+      }
+    }
     for (let i = start; i < this.messages.length; i++) {
       const item = this.messages[i];
+      let content = typeof item.raw === 'string' && item.raw.length > 0 ? item.raw : item.text;
+      // 历史里的角色回复必须带上标签，否则模型会照着历史的样子把内心和选项全省掉
+      if (item.role === 'assistant') {
+        const title = typeof item.title === 'string' ? item.title : '';
+        if (content.indexOf('【标题') < 0 && title.length > 0) {
+          content = '【标题：' + title + '】\n' + content;
+        }
+        if (content.indexOf('【表情') < 0 && item.emotion.length > 0) {
+          content = content + '\n【表情：' + item.emotion + '】';
+        }
+        const inner = typeof item.inner === 'string' ? item.inner : '';
+        if (content.indexOf('【内心') < 0 && inner.length > 0) {
+          content = content + '\n【内心：' + inner + '】';
+        }
+        // 旧记录没有企鹅标签，给最近一条补上，避免模型照着省略
+        if (i === lastAssistant && content.indexOf('【企鹅') < 0) {
+          content = content + '\n【企鹅：' + penguinLabelFromKey(this.penguin) + '】';
+        }
+      }
       const turn: ChatTurn = {
         role: item.role,
-        content: typeof item.raw === 'string' && item.raw.length > 0 ? item.raw : item.text
+        content: content
       };
       out.push(turn);
     }
     return out;
   }
 
-  addMessage(role: string, text: string, emotion: string, inner: string = '', raw: string = ''): void {
+  addMessage(role: string, text: string, emotion: string, inner: string = '', raw: string = '',
+    title: string = ''): void {
     const msg: PetMessage = {
       role: role,
       text: text,
       emotion: emotion,
       ts: Date.now(),
       inner: inner,
+      title: title,
       raw: raw
     };
     this.messages.push(msg);
@@ -334,8 +452,14 @@ export class PetStore {
     this.messages = [];
     this.memories = [];
     this.msgTotal = 0;
+    this.penguin = 'cold';
+    this.bookmarks = [-1, -1, -1, -1, -1];
+    this.storyStage = 0;
+    this.persist(KEY_STORY, '0');
     this.persist(KEY_MESSAGES, '[]');
     this.persist(KEY_MEMORIES, '[]');
+    this.persist(KEY_PENGUIN, 'cold');
+    this.persist(KEY_BOOKMARKS, '[-1,-1,-1,-1,-1]');
     this.persistTotal();
   }
 
