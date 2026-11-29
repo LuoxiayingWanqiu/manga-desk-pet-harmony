@@ -1,4 +1,5 @@
 import {
+  PET_GRAY,
   PET_INK,
   PET_INK_SOFT,
   PET_PAPER,
@@ -175,10 +176,20 @@ export struct BookmarkStage {
       }
       .width('100%')
       .height('100%')
-      .padding({ top: 8 })
+      .padding({ top: 54 })
 
+      // 顶部栏和小人、我的保持一致
       Row() {
-        Text('‹ 漫画')
+        Text('书签')
+          .fontSize(13)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(PET_INK)
+        Text('· 收藏的话')
+          .fontSize(10)
+          .fontColor(PET_GRAY)
+          .margin({ left: 4 })
+        Blank()
+        Text('漫画')
           .fontSize(11)
           .fontColor(PET_SURFACE)
           .backgroundColor(PET_INK)
@@ -190,13 +201,14 @@ export struct BookmarkStage {
         Text('≡')
           .fontSize(15)
           .fontColor(PET_INK)
-          .margin({ left: 10 })
-          .padding({ left: 8, right: 8, top: 4, bottom: 4 })
+          .padding({ left: 10, right: 4, top: 4, bottom: 4 })
           .onClick(() => {
             this.onMenu();
           })
       }
-      .position({ x: 16, y: 12 })
+      .width('100%')
+      .padding({ left: 16, right: 12, top: 12 })
+      .position({ x: 0, y: 0 })
     }
     .width('100%')
     .height('100%')
