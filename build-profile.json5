@@ -1,6 +1,20 @@
 {
   "app": {
-    "signingConfigs": [],
+    "signingConfigs": [
+      {
+        "name": "default",
+        "type": "HarmonyOS",
+        "material": {
+          "certpath": "./release/MangaDeskPet.cer",
+          "storePassword": "000000185b8f8338184a8c54954110afc80de16365b08e328f060aa7202eb8e0eac648ff411e4eba",
+          "keyAlias": "mygodeskpet",
+          "keyPassword": "000000185b8f8338184a8c54954110afc80de16365b08e328f060aa7202eb8e0eac648ff411e4eba",
+          "profile": "./release/MangaDeskPetDebug.p7b",
+          "signAlg": "SHA256withECDSA",
+          "storeFile": "./release/mangadeskpet.p12"
+        }
+      }
+    ],
     "products": [
       {
         "name": "default",

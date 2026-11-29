@@ -2,6 +2,7 @@ import {
   PET_GRAY,
   PET_INK,
   PET_INK_SOFT,
+  PET_PENGUIN_PERSONA,
   PET_PERSONA,
   PET_PROVIDERS,
   PET_PINK_DEEP,
@@ -11,6 +12,7 @@ import {
   ProviderPreset
 } from '../model/PetModels';
 import { STORY_STAGES } from '../service/Story';
+import { PERSONA_SLOTS } from '../service/PetStore';
 
 function clockText(ts: number): string {
   const date = new Date(ts);
@@ -461,6 +463,15 @@ export struct MenuPanel {
           .onClick(() => {
             this.onMode('bookmark');
           })
+        Text('我的')
+          .fontSize(11)
+          .fontColor(this.mode === 'me' ? '#FFFFFF' : PET_INK)
+          .backgroundColor(this.mode === 'me' ? PET_INK : '#F2EAF3')
+          .borderRadius(12)
+          .padding({ left: 14, right: 14, top: 7, bottom: 7 })
+          .onClick(() => {
+            this.onMode('me');
+          })
       }
       .width('100%')
       .padding({ bottom: 10 })
@@ -578,7 +589,7 @@ export struct MenuPanel {
           Text('性格')
             .fontSize(12)
             .fontColor(PET_INK)
-          Text('她是个什么样的人，写在这里')
+          Text('存五条性格，漫画和小人各选一条')
             .fontSize(9)
             .fontColor(PET_GRAY)
         }
@@ -767,19 +778,60 @@ export struct DesktopPanel {
 
 @Component
 export struct PersonaPanel {
-  @Prop initialPersona: string;
-  onSave: (persona: string) => void = () => {
+  @Prop personas: string[];
+  @Prop paperIndex: number;
+  @Prop chibiIndex: number;
+  onSave: (personas: string[], paper: number, chibi: number) => void = () => {
   };
   onClose: () => void = () => {
   };
+  @State slots: string[] = ['', '', '', '', ''];
+  @State selected: number = 0;
   @State text: string = '';
+  @State paper: number = 0;
+  @State chibi: number = 0;
 
   aboutToAppear(): void {
-    this.text = this.initialPersona;
+    for (let i = 0; i < PERSONA_SLOTS; i++) {
+      const value = this.personas[i];
+      this.slots[i] = typeof value === 'string' ? value : '';
+    }
+    this.paper = this.paperIndex;
+    this.chibi = this.chibiIndex;
+    // 默认打开小人正在用的那格，方便直接改
+    this.selected = this.chibi;
+    this.text = this.slots[this.selected];
+  }
+
+  // 切换槽位前先把正在编辑的文字写回去
+  private pickSlot(index: number): void {
+    this.slots[this.selected] = this.text;
+    this.selected = index;
+    this.text = this.slots[index];
+  }
+
+  private slotBadge(index: number): string {
+    const inPaper = this.paper === index;
+    const inChibi = this.chibi === index;
+    if (inPaper && inChibi) {
+      return '漫画+小人';
+    }
+    if (inPaper) {
+      return '漫画';
+    }
+    if (inChibi) {
+      return '小人';
+    }
+    return '未使用';
   }
 
   private submit(): void {
-    this.onSave(this.text.trim());
+    this.slots[this.selected] = this.text;
+    const list: string[] = [];
+    for (let i = 0; i < PERSONA_SLOTS; i++) {
+      list.push(this.slots[i].trim());
+    }
+    this.onSave(list, this.paper, this.chibi);
   }
 
   build() {
@@ -800,12 +852,38 @@ export struct PersonaPanel {
       }
       .width('100%')
 
-      Text('这段话会作为系统提示词的第一段发给模型，决定她是什么样的人、怎么说话。')
+      Text('最多存五条性格。漫画和小人可以用不同的性格，对话是连续的。')
         .fontSize(9)
         .fontColor(PET_GRAY)
         .lineHeight(14)
         .width('100%')
-        .margin({ top: 6, bottom: 10 })
+        .margin({ top: 6, bottom: 8 })
+
+      Row({ space: 6 }) {
+        ForEach(this.slots, (item: string, index: number) => {
+          Column({ space: 3 }) {
+            Row() {
+              Text((index + 1).toString())
+                .fontSize(12)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(this.selected === index ? '#FFFFFF' : PET_INK)
+            }
+            .justifyContent(FlexAlign.Center)
+            .width(46)
+            .height(30)
+            .backgroundColor(this.selected === index ? PET_PINK_DEEP : '#F2EAF3')
+            .borderRadius(9)
+            .onClick(() => {
+              this.pickSlot(index);
+            })
+            Text(this.slotBadge(index))
+              .fontSize(8)
+              .fontColor(this.slotBadge(index) === '未使用' ? PET_GRAY : PET_PINK_DEEP)
+          }
+        }, (item: string, index: number) => index.toString())
+      }
+      .width('100%')
+      .margin({ bottom: 8 })
 
       TextArea({ text: this.text, placeholder: '例如：你叫高松灯，说话短，有一点自己的脾气……' })
         .layoutWeight(1)
@@ -825,17 +903,45 @@ export struct PersonaPanel {
         Text('恢复默认')
           .fontSize(10)
           .fontColor(PET_GRAY)
-          .padding({ top: 10, bottom: 2 })
+          .padding({ top: 8, bottom: 2 })
           .onClick(() => {
-            this.text = PET_PERSONA;
+            // 第二格是小人的默认凑企鹅，其余格恢复成默认的高松灯
+            this.text = this.selected === 1 ? PET_PENGUIN_PERSONA : PET_PERSONA;
           })
         Blank()
         Text(this.text.length.toString() + ' 字')
           .fontSize(9)
           .fontColor(PET_GRAY)
-          .padding({ top: 10, bottom: 2 })
+          .padding({ top: 8, bottom: 2 })
       }
       .width('100%')
+
+      Row({ space: 8 }) {
+        Text(this.paper === this.selected ? '漫画：这一条' : '用在漫画')
+          .layoutWeight(1)
+          .height(34)
+          .fontSize(11)
+          .fontColor(this.paper === this.selected ? '#FFFFFF' : PET_INK)
+          .backgroundColor(this.paper === this.selected ? PET_PINK_DEEP : '#F2EAF3')
+          .borderRadius(10)
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.paper = this.selected;
+          })
+        Text(this.chibi === this.selected ? '小人：这一条' : '用在小人')
+          .layoutWeight(1)
+          .height(34)
+          .fontSize(11)
+          .fontColor(this.chibi === this.selected ? '#FFFFFF' : PET_INK)
+          .backgroundColor(this.chibi === this.selected ? PET_PINK_DEEP : '#F2EAF3')
+          .borderRadius(10)
+          .textAlign(TextAlign.Center)
+          .onClick(() => {
+            this.chibi = this.selected;
+          })
+      }
+      .width('100%')
+      .margin({ top: 8 })
 
       Row({ space: 10 }) {
         Button('取消')
@@ -863,7 +969,7 @@ export struct PersonaPanel {
       .margin({ top: 8 })
     }
     .width('92%')
-    .height('72%')
+    .height('78%')
     .padding(16)
     .backgroundColor(PET_SURFACE)
     .border({ width: 3, color: PET_INK })

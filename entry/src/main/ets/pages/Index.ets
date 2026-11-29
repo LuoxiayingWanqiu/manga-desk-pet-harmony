@@ -1,10 +1,13 @@
 import { common, Want } from '@kit.AbilityKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { formInfo, formProvider } from '@kit.FormKit';
 import { componentSnapshot, promptAction } from '@kit.ArkUI';
 import { image } from '@kit.ImageKit';
 import {
   ChatTurn,
   ChatRound,
+  PET_INK,
+  PET_PENGUIN_PERSONA,
   PET_PERSONA,
   PET_PINK_DEEP,
   PET_PAPER,
@@ -15,6 +18,7 @@ import {
   createDefaultConfig
 } from '../model/PetModels';
 import { AiService } from '../service/AiService';
+import { Bgm } from '../service/Bgm';
 import { innerThought, localReply, shouldRemember } from '../service/Lines';
 import {
   innerKeyOf,
@@ -28,13 +32,20 @@ import {
 import { splitChoices } from '../service/Choices';
 import { BOOKMARK_SLOTS, PetStore } from '../service/PetStore';
 import { KeyStore } from '../service/KeyStore';
+import { Sfx } from '../service/Sfx';
 import { ReminderService } from '../service/ReminderService';
 import { MangaPage } from '../components/MangaPage';
 import { ChibiStage } from '../components/ChibiStage';
 import { BookmarkStage } from '../components/BookmarkStage';
+import { MePage } from '../components/MePage';
 import { DesktopPanel, MemoryPanel, MenuPanel, PersonaPanel, SettingsPanel, StoryPanel } from '../components/Panels';
 import { STORY_STAGES, nextStageIndex, storyInstruction } from '../service/Story';
 import { WidgetBridge, WidgetPayload } from '../service/WidgetBridge';
+
+// 打字机速度：视觉小说的经典手感约 30ms/字，但中文单字信息量大，约 90ms 一个字读起来更自然
+const TYPE_INTERVAL: number = 90;
+// 开屏动画时长（毫秒）：走完后停在标题画面，等玩家点击进入
+const SPLASH_MS: number = 2400;
 
 @Entry
 @Component
@@ -71,8 +82,27 @@ struct Index {
   @State showPersona: boolean = false;
   @State showStory: boolean = false;
   @State storyStage: number = 0;
+  // 五条性格：漫画和小人各用其中一条，对话历史仍然共用
+  @State personas: string[] = [PET_PERSONA, PET_PENGUIN_PERSONA, '', '', ''];
+  @State personaPaper: number = 0;
+  @State personaChibi: number = 1;
+  // 小人界面的打字机输出：typeShown 是气泡里已经吐出来的字
+  @State typeShown: string = '';
+  @State typingNow: boolean = false;
+  @State bobTick: number = 0;
+  // 开屏：系统启动窗口一闪而过后，停在标题画面上等点击进入
+  @State splashOn: boolean = true;
+  @State splashReady: boolean = false;
+  // 背景音乐默认关闭，点右上角的音符才开始循环
+  @State bgmOn: boolean = false;
+  // 「我的」资料就存在本地
+  @State meName: string = '';
+  @State meSchool: string = '';
+  @State meBirthday: string = '';
 
   private store: PetStore = new PetStore();
+  private sfx: Sfx = new Sfx();
+  private bgm: Bgm = new Bgm();
   private appContext: common.UIAbilityContext | undefined = undefined;
   private timerId: number = -1;
   private requestSeq: number = 0;
@@ -85,11 +115,19 @@ struct Index {
   private bgCount: number = 0;
   private reactionSeq: number = 0;
   private ready: boolean = false;
+  private splashTimerId: number = -1;
+  private typeTimerId: number = -1;
+  private typeFull: string = '';
+  private typeIndex: number = 0;
 
   aboutToAppear(): void {
     this.startedAt = Date.now();
     this.lastActive = Date.now();
     this.bootstrap();
+    // 动画走完就停住，露出「点击进入游戏」，不自动消失
+    this.splashTimerId = setTimeout(() => {
+      this.splashReady = true;
+    }, SPLASH_MS);
     this.timerId = setInterval(() => {
       this.tick();
     }, 120);
@@ -99,6 +137,42 @@ struct Index {
     if (this.timerId >= 0) {
       clearInterval(this.timerId);
     }
+    if (this.splashTimerId >= 0) {
+      clearTimeout(this.splashTimerId);
+    }
+    this.stopTyping();
+    this.sfx.release();
+    this.bgm.release();
+  }
+
+  // 小人界面：逐字吐字，每出一个字让企鹅弹一下
+  private startTyping(text: string): void {
+    this.stopTyping();
+    this.typeFull = text;
+    this.typeIndex = 0;
+    this.typeShown = '';
+    this.typingNow = text.length > 0;
+    if (!this.typingNow) {
+      return;
+    }
+    this.typeTimerId = setInterval(() => {
+      if (this.typeIndex >= this.typeFull.length) {
+        this.typeShown = this.typeFull;
+        this.typingNow = false;
+        this.stopTyping();
+        return;
+      }
+      this.typeIndex += 1;
+      this.typeShown = this.typeFull.substring(0, this.typeIndex);
+      this.bobTick = this.bobTick === 0 ? 1 : 0;
+    }, TYPE_INTERVAL);
+  }
+
+  private stopTyping(): void {
+    if (this.typeTimerId >= 0) {
+      clearInterval(this.typeTimerId);
+      this.typeTimerId = -1;
+    }
   }
 
   private async bootstrap(): Promise<void> {
@@ -106,6 +180,8 @@ struct Index {
       const context = getContext(this) as common.UIAbilityContext;
       this.appContext = context;
       await this.store.init(context);
+      await this.sfx.init(context);
+      await this.bgm.init(context);
       this.config = this.store.getConfig();
       this.penguin = this.store.getPenguin();
       this.msgTotal = this.store.getMsgTotal();
@@ -114,6 +190,13 @@ struct Index {
       this.messages = this.store.getMessages();
       this.bookmarks = this.store.getBookmarks();
       this.storyStage = this.store.getStoryStage();
+      this.personas = this.store.getPersonas();
+      this.personaPaper = this.store.getPersonaPaper();
+      this.personaChibi = this.store.getPersonaChibi();
+      const me = this.store.getMeInfo();
+      this.meName = me.nickname;
+      this.meSchool = me.school;
+      this.meBirthday = me.birthday;
       console.info('[pet][boot] init ok, key_len=' + this.config.apiKey.length +
         ', msgs=' + this.msgTotal);
       this.greet();
@@ -127,10 +210,10 @@ struct Index {
 
   private greet(): void {
     const msgs = this.store.getMessages();
-    // 有对话就回到最近一轮，不显示寒暄语
+    // 有对话就回到最近一轮，不显示寒暄语；跳过没有正文的旧回复，避免一进来就是空气泡
     let aiIndex = -1;
     for (let i = msgs.length - 1; i >= 0; i--) {
-      if (msgs[i].role === 'assistant') {
+      if (msgs[i].role === 'assistant' && msgs[i].text.trim().length > 0) {
         aiIndex = i;
         break;
       }
@@ -412,11 +495,15 @@ struct Index {
   private clearReaction(): void {
     this.reactionSeq += 1;
     this.reaction = '';
+    // GIF 没了，声音也一起停
+    this.sfx.stopAll();
   }
 
   private playReaction(name: string, ms: number): void {
     this.reactionSeq += 1;
     const seq = this.reactionSeq;
+    // 声音和 GIF 同时开始
+    this.sfx.playFor(name);
     // 先置空再赋值，强制 GIF 从头播放
     this.reaction = '';
     setTimeout(() => {
@@ -429,6 +516,8 @@ struct Index {
           return;
         }
         this.reaction = '';
+        // GIF 播完，声音跟着结束
+        this.sfx.stopAll();
       }, ms);
     }, 30);
   }
@@ -437,15 +526,16 @@ struct Index {
     this.touch();
     this.pokeCount += 1;
     if (this.pokeCount === 4) {
-      this.playReaction('cry', 8600);
+      this.playReaction('cry', 8300);
       return;
     }
     if (this.pokeCount === 5) {
       this.pokeCount = 0;
-      this.playReaction('fly', 2100);
+      // 飞踢音效是前摇 2.52 秒 + 受击 0.8 秒，GIF 跟着延长到能播完
+      this.playReaction('fly', 3330);
       return;
     }
-    this.playReaction('kick', 1750);
+    this.playReaction('kick', 2300);
   }
 
   private tapBackground(): void {
@@ -454,8 +544,13 @@ struct Index {
     }
     this.touch();
     this.bgCount += 1;
-    if (this.bgCount >= 3) {
+    // 三下触发扭动，累计到五下再触发另一段，然后清零重新数
+    if (this.bgCount >= 5) {
       this.bgCount = 0;
+      this.playReaction('back5', 7300);
+      return;
+    }
+    if (this.bgCount === 3) {
       this.playReaction('wiggle', 5700);
     }
   }
@@ -473,8 +568,12 @@ struct Index {
     this.touch();
     this.historyOffset = 0;
     this.requestSeq += 1;
+    // 上一句还没吐完就直接收尾，避免两句话叠在一起
+    this.stopTyping();
+    this.typingNow = false;
+    this.typeShown = '';
     this.yourText = text;
-    this.reply = '';
+    // 不清空上一句：等待回复期间气泡保持上一句，而不是退回默认提示语
     this.replyTag = '';
     this.replyTitle = '';
     this.inner = '';
@@ -490,6 +589,14 @@ struct Index {
     this.messages = this.store.getMessages();
     this.advanceStory(text);
     this.ask(text);
+  }
+
+  // 把完整回复里的所有标签（标题/表情/企鹅/内心/选项）去掉，剩下的就是她说的话
+  private recoverBody(answer: string): string {
+    let rest = answer.replace(/【[^】]*】/g, '\n');
+    rest = rest.replace(/\[[^\]]*\]/g, '\n');
+    rest = rest.replace(/^[>*-]*\s*选项\s*[1一2三][^\n]*$/gm, '');
+    return rest.replace(/\n{2,}/g, '\n').trim();
   }
 
   private async ask(text: string): Promise<void> {
@@ -526,8 +633,25 @@ struct Index {
     };
     turns.push(userTurn);
     try {
+      // 性格按当前界面取：小人界面用小人那条，漫画界面用漫画那条；历史还是同一份
+      const persona = this.store.personaFor(this.mode === 'chibi' ? 'chibi' : 'paper');
+      // 「我的」里的昵称、学校、生日作为独立字段进提示词
+      const meBits: string[] = [];
+      if (this.meName.length > 0) {
+        meBits.push('昵称「' + this.meName + '」');
+      }
+      if (this.meSchool.length > 0) {
+        meBits.push('学校「' + this.meSchool + '」');
+      }
+      if (this.meBirthday.length > 0) {
+        meBits.push('生日「' + this.meBirthday + '」');
+      }
+      let profile = '';
+      if (meBits.length > 0) {
+        profile = '对方资料：' + meBits.join('，') + '。请自然记住，不要生硬复述。';
+      }
       const answer = await AiService.ask(this.config, turns, this.store.memoryDigest(6),
-        storyInstruction(this.storyStage));
+        storyInstruction(this.storyStage), persona, profile);
       if (seq !== this.requestSeq) {
         return;
       }
@@ -536,8 +660,14 @@ struct Index {
       const innerParsed = splitInner(titleParsed.text);
       const parsed = splitEmotion(innerParsed.text);
       const penguinParsed = splitPenguin(parsed.text);
-      const label = resolveEmotion(penguinParsed.text, parsed.emotion);
-      const penguinKey = resolvePenguin(penguinParsed.text, penguinParsed.penguin);
+      let bodyText = penguinParsed.text;
+      if (bodyText.length === 0) {
+        // 兜底：万一模型把正文写在选项之后被切掉了，从完整回复里把正文捞回来
+        bodyText = this.recoverBody(answer);
+        console.info('[pet][chat] body recovered len=' + bodyText.length.toString());
+      }
+      const label = resolveEmotion(bodyText, parsed.emotion);
+      const penguinKey = resolvePenguin(bodyText, penguinParsed.penguin);
       let options: string[] = this.flattenChoices(picked.choices);
       if (options.length < 3) {
         // 主回复没带齐选项：记一笔原始输出，再单独补一次
@@ -562,22 +692,40 @@ struct Index {
           return;
         }
       }
-      // 翻页期间新内容藏在截图下面，翻完直接就是完整样子，不逐字显示
-      this.flipTo(false, () => {
-        if (seq === this.requestSeq) {
-          this.commitReply(penguinParsed.text, label, answer, innerParsed.inner, penguinKey,
-            titleParsed.title);
-          this.choices = options;
-        }
-      });
+      if (this.mode === 'chibi') {
+        // 小人界面不翻页，直接在这个对话泡里逐字吐出来
+        this.commitReply(bodyText, label, answer, innerParsed.inner, penguinKey,
+          titleParsed.title);
+        this.choices = options;
+        this.startTyping(this.reply);
+      } else {
+        // 漫画界面：翻页期间新内容藏在截图下面，翻完直接就是完整样子
+        this.flipTo(false, () => {
+          if (seq === this.requestSeq) {
+            this.commitReply(bodyText, label, answer, innerParsed.inner, penguinKey,
+              titleParsed.title);
+            this.choices = options;
+          }
+        });
+      }
     } catch (error) {
       if (seq !== this.requestSeq) {
         return;
       }
+      // 系统网络错误抛的是 BusinessError，不是 Error，需要单独取 code 才能判断原因
       let message = '网络错误';
       if (error instanceof Error) {
         message = error.message;
+      } else {
+        const be = error as BusinessError;
+        if (be.code !== undefined) {
+          message = 'code ' + be.code;
+          if (be.message !== undefined && be.message.length > 0) {
+            message = message + ' · ' + be.message;
+          }
+        }
       }
+      console.info('[pet][chat] request failed: ' + message);
       this.typing = false;
       this.reply = '（连不上模型：' + message + '）';
       this.expr = '冷淡';
@@ -594,6 +742,10 @@ struct Index {
     this.reply = text;
     this.replyTitle = title;
     this.expr = label;
+    // 同时出现「你是」和「凑企鹅」才放这段 GIF
+    if (text.indexOf('你是') >= 0 && text.indexOf('凑企鹅') >= 0) {
+      this.playReaction('chou', 5700);
+    }
     // 小人界面只记最近一张企鹅表情
     if (penguinKey.length > 0) {
       this.penguin = penguinKey;
@@ -747,6 +899,15 @@ struct Index {
       this.editing = false;
       this.draft = '';
     }
+    // 切界面就换对应那首 BGM，开关状态保持不变
+    if (mode === 'paper' || mode === 'chibi') {
+      this.bgm.setMode(mode === 'chibi' ? 'chibi' : 'manga', this.bgmOn);
+    }
+  }
+
+  private toggleBgm(): void {
+    this.bgmOn = !this.bgmOn;
+    this.bgm.setMode(this.mode === 'chibi' ? 'chibi' : 'manga', this.bgmOn);
   }
 
   // 把当前展示的这一轮写进某个书签
@@ -865,16 +1026,26 @@ struct Index {
     this.showPersona = true;
   }
 
+  private saveMe(nickname: string, school: string, birthday: string): void {
+    this.meName = nickname;
+    this.meSchool = school;
+    this.meBirthday = birthday;
+    this.store.setMeInfo(nickname, school, birthday);
+    this.getUIContext().getPromptAction().showToast({
+      message: '资料已保存。'
+    });
+  }
+
   private openStoryPanel(): void {
     this.showMenu = false;
     this.showStory = true;
   }
 
-  private savePersona(text: string): void {
-    const cfg = this.copyConfig(this.config);
-    cfg.persona = text.length > 0 ? text : PET_PERSONA;
-    this.config = cfg;
-    this.store.updateConfig(cfg);
+  private savePersonas(list: string[], paper: number, chibi: number): void {
+    this.store.setPersonas(list, paper, chibi);
+    this.personas = this.store.getPersonas();
+    this.personaPaper = this.store.getPersonaPaper();
+    this.personaChibi = this.store.getPersonaChibi();
     this.showPersona = false;
     this.getUIContext().getPromptAction().showToast({
       message: '性格已保存，下一句生效。'
@@ -991,9 +1162,11 @@ struct Index {
         this.showPersona = false;
       })
       PersonaPanel({
-        initialPersona: this.config.persona,
-        onSave: (persona: string) => {
-          this.savePersona(persona);
+        personas: this.personas,
+        paperIndex: this.personaPaper,
+        chibiIndex: this.personaChibi,
+        onSave: (list: string[], paper: number, chibi: number) => {
+          this.savePersonas(list, paper, chibi);
         },
         onClose: () => {
           this.showPersona = false;
@@ -1154,6 +1327,9 @@ struct Index {
           onOpenBookmark: () => {
             this.openMode('bookmark');
           },
+          onOpenMe: () => {
+            this.openMode('me');
+          },
           onInsertBookmark: () => {
             this.insertBookmark();
           },
@@ -1164,7 +1340,9 @@ struct Index {
       } else if (this.mode === 'chibi') {
         ChibiStage({
           charName: this.config.nameChar,
-          replyText: this.reply,
+          replyText: this.typingNow ? this.typeShown : this.reply,
+          typingNow: this.typingNow,
+          bobTick: this.bobTick,
           yourText: this.yourText,
           editing: this.editing,
           draft: this.draft,
@@ -1201,6 +1379,21 @@ struct Index {
             this.tapPanel();
           }
         })
+      } else if (this.mode === 'me') {
+        MePage({
+          nickname: this.meName,
+          school: this.meSchool,
+          birthday: this.meBirthday,
+          onSave: (nickname: string, school: string, birthday: string) => {
+            this.saveMe(nickname, school, birthday);
+          },
+          onBack: () => {
+            this.openMode('paper');
+          },
+          onMenu: () => {
+            this.showMenu = true;
+          }
+        })
       } else {
         BookmarkStage({
           chapters: this.bookmarkChapters(),
@@ -1214,6 +1407,26 @@ struct Index {
             this.showMenu = true;
           }
         })
+      }
+
+      // 右上角音乐开关：放在黑边以下，默认关闭，点一下循环播放
+      if (this.mode === 'paper' || this.mode === 'chibi') {
+        Text('♪')
+          .fontSize(17)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.bgmOn ? '#FFFFFF' : PET_INK)
+          .backgroundColor(this.bgmOn ? PET_PINK_DEEP : '#FFFFFF')
+          .border({ width: 2, color: PET_INK })
+          .borderRadius(19)
+          .width(38)
+          .height(38)
+          .textAlign(TextAlign.Center)
+          .position({ x: '100%', y: 54 })
+          .markAnchor({ x: '100%', y: 0 })
+          .translate({ x: -14 })
+          .onClick(() => {
+            this.toggleBgm();
+          })
       }
 
       if (this.flipPixel !== undefined) {
@@ -1258,6 +1471,40 @@ struct Index {
       }
       if (this.showMenu) {
         this.menuOverlay()
+      }
+
+      // 开屏：动画走完后停在标题画面，下三分之一处出现「点击进入游戏」，点任意位置进入
+      if (this.splashOn) {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column() {
+            Image($r('app.media.title_mygo'))
+              .width('58%')
+              .objectFit(ImageFit.Contain)
+          }
+          .width('100%')
+          .height('100%')
+          .justifyContent(FlexAlign.Center)
+
+          Text('点击进入游戏')
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(PET_INK)
+            .backgroundColor('#E6FFFFFF')
+            .borderRadius(16)
+            .padding({ left: 18, right: 18, top: 9, bottom: 9 })
+            .margin({ bottom: '26%' })
+            .opacity(this.splashReady ? 1 : 0)
+            .animation({ duration: 320, curve: Curve.EaseOut })
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#FFFFFF')
+        .onClick(() => {
+          if (this.splashReady) {
+            this.splashOn = false;
+          }
+        })
+        .hitTestBehavior(HitTestMode.Block)
       }
     }
     .width('100%')

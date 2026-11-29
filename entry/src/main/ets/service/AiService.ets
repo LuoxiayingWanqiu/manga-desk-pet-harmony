@@ -39,11 +39,22 @@ function completionsUrl(baseUrl: string): string {
 }
 
 // 字段一：性格。写成 system 消息，决定她是谁、怎么说话。
-function buildPersonality(config: PetConfig, digest: string, story: string): string {
+// persona 由调用方按当前界面（漫画/小人）传入，为空时退回配置里的性格。
+function buildPersonality(config: PetConfig, digest: string, story: string,
+  personaText: string, profile: string): string {
   const nameChar = config.nameChar.trim().length > 0 ? config.nameChar.trim() : '她';
   const nameUser = config.nameUser.trim().length > 0 ? config.nameUser.trim() : '你';
-  const persona = config.persona.trim().length > 0 ? config.persona.trim() : PET_PERSONA;
+  let persona = personaText.trim();
+  if (persona.length === 0) {
+    persona = config.persona.trim();
+  }
+  if (persona.length === 0) {
+    persona = PET_PERSONA;
+  }
   let text = '你的名字是「' + nameChar + '」，你称呼对方为「' + nameUser + '」。\n' + persona;
+  if (profile.length > 0) {
+    text = text + '\n' + profile;
+  }
   if (digest.length > 0) {
     text = text + '\n你记得这些事：' + digest;
   }
@@ -64,11 +75,14 @@ function buildPersonality(config: PetConfig, digest: string, story: string): str
     '【标题：雨天的伞】\n' +
     '【表情：冷淡】\n' +
     '【企鹅：冷淡】\n' +
+    '你今天来得比平时晚。雨声盖住了脚步声，我差点以为你不来了。\n' +
     '【内心：他今天好像有点不一样。】\n' +
     '【选项1：我在，慢慢说。】\n' +
     '【选项2：哦，这样啊。】\n' +
     '【选项3：随便你。】\n' +
-    '注意：每一次回复都必须同时带标题、表情、企鹅表情、内心和三行选项，缺一不可，不要省略。';
+    '注意：每一次回复都必须同时有一句说出口的正文、标题、表情、企鹅表情、内心和三行选项，缺一不可，不要省略。' +
+    '正文就是她真正说出来的话，必须写成完整的一两句话，不许只写标签；' +
+    '如果历史里出现只有标签、没有正文的旧回复，那是格式错误，不要模仿。';
   return text;
 }
 
@@ -77,6 +91,10 @@ function buildHistory(turns: ChatTurn[]): AiMessageDto[] {
   const out: AiMessageDto[] = [];
   for (let i = 0; i < turns.length; i++) {
     const turn = turns[i];
+    // 跳过没有正文的旧回复，避免模型模仿「只写标签」
+    if (turn.content.trim().length === 0) {
+      continue;
+    }
     const item: AiMessageDto = {
       role: turn.role,
       content: turn.content
@@ -86,11 +104,12 @@ function buildHistory(turns: ChatTurn[]): AiMessageDto[] {
   return out;
 }
 
-function buildBody(config: PetConfig, turns: ChatTurn[], digest: string, story: string): ChatRequestBody {
+function buildBody(config: PetConfig, turns: ChatTurn[], digest: string, story: string,
+  persona: string, profile: string): ChatRequestBody {
   const messages: AiMessageDto[] = [];
   const systemMessage: AiMessageDto = {
     role: 'system',
-    content: buildPersonality(config, digest, story)
+    content: buildPersonality(config, digest, story, persona, profile)
   };
   messages.push(systemMessage);
   const history = buildHistory(turns);
@@ -159,8 +178,8 @@ export class AiService {
   }
 
   static async ask(config: PetConfig, turns: ChatTurn[], digest: string,
-    story: string = ''): Promise<string> {
-    return AiService.requestChat(config, buildBody(config, turns, digest, story));
+    story: string = '', persona: string = '', profile: string = ''): Promise<string> {
+    return AiService.requestChat(config, buildBody(config, turns, digest, story, persona, profile));
   }
 
   // 主回复漏掉推荐选项时的补救：单独再请求一次，只产出三行选项。

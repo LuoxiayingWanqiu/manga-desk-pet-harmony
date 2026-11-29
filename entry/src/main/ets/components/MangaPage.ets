@@ -47,6 +47,8 @@ export struct MangaPage {
   };
   onOpenBookmark: () => void = () => {
   };
+  onOpenMe: () => void = () => {
+  };
   onInsertBookmark: () => void = () => {
   };
   onOpenMenu: () => void = () => {
@@ -131,6 +133,13 @@ export struct MangaPage {
             .padding({ left: 6, right: 6, top: 4, bottom: 4 })
             .onClick(() => {
               this.onOpenBookmark();
+            })
+          Text('我的')
+            .fontSize(10)
+            .fontColor('#E2DCE4')
+            .padding({ left: 6, right: 6, top: 4, bottom: 4 })
+            .onClick(() => {
+              this.onOpenMe();
             })
           Text('插入书签')
             .fontSize(10)

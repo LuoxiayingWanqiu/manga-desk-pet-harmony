@@ -3,6 +3,9 @@ import { common } from '@kit.AbilityKit';
 import {
   ChatTurn,
   ChatRound,
+  MeInfo,
+  PET_PENGUIN_PERSONA,
+  PET_PERSONA,
   PetConfig,
   PetMemory,
   PetMessage,
@@ -23,7 +26,14 @@ const KEY_PENGUIN: string = 'penguin';
 const KEY_BOOKMARK: string = 'bookmark_round';
 const KEY_BOOKMARKS: string = 'bookmark_slots';
 const KEY_STORY: string = 'story_stage';
+const KEY_PERSONAS: string = 'personas';
+const KEY_PERSONA_PAPER: string = 'persona_paper';
+const KEY_PERSONA_CHIBI: string = 'persona_chibi';
+const KEY_PERSONA_VERSION: string = 'persona_ver';
+const KEY_ME: string = 'me_info';
 export const BOOKMARK_SLOTS: number = 5;
+// 性格槽位：先支持五个，漫画和小人各选一个
+export const PERSONA_SLOTS: number = 5;
 
 const MESSAGE_CAP: number = 120;
 const MEMORY_CAP: number = 60;
@@ -41,7 +51,16 @@ export class PetStore {
   private reminder: ReminderState = createDefaultReminderState();
   private penguin: string = 'cold';
   private bookmarks: number[] = [-1, -1, -1, -1, -1];
+  // 第一格是漫画默认的高松灯，第二格是小人默认的凑企鹅
+  private personas: string[] = [PET_PERSONA, PET_PENGUIN_PERSONA, '', '', ''];
+  private personaPaper: number = 0;
+  private personaChibi: number = 1;
   private storyStage: number = 0;
+  private meInfo: MeInfo = {
+    nickname: '千早爱音',
+    school: '羽丘女子学院',
+    birthday: '9月8日'
+  };
   private msgTotal: number = 0;
   private context: common.Context | undefined = undefined;
 
@@ -60,6 +79,57 @@ export class PetStore {
       KeyStore.save(context, this.config.apiKey);
     }
     this.config.apiKey = KeyStore.load(context);
+    // 性格最多五个槽位。第一格是漫画默认的高松灯，第二格是小人默认的凑企鹅；
+    // 旧版本只有一条性格，迁移到第一格
+    this.personas[0] = this.config.persona;
+    const personasRaw = await this.prefs.get(KEY_PERSONAS, '');
+    const hasPersonas = typeof personasRaw === 'string' && personasRaw.length > 0;
+    if (hasPersonas) {
+      this.loadPersonas(personasRaw);
+    }
+    const paperRaw = await this.prefs.get(KEY_PERSONA_PAPER, 0);
+    this.personaPaper = this.toPersonaIndex(typeof paperRaw === 'number' ? paperRaw :
+      (typeof paperRaw === 'string' ? paperRaw : 0));
+    const chibiRaw = await this.prefs.get(KEY_PERSONA_CHIBI, 0);
+    this.personaChibi = this.toPersonaIndex(typeof chibiRaw === 'number' ? chibiRaw :
+      (typeof chibiRaw === 'string' ? chibiRaw : 0));
+    if (!hasPersonas) {
+      // 全新安装：小人直接用第二格的凑企鹅
+      this.personaChibi = 1;
+      this.persist(KEY_PERSONAS, JSON.stringify(this.personas));
+      this.persist(KEY_PERSONA_PAPER, this.personaPaper.toString());
+      this.persist(KEY_PERSONA_CHIBI, this.personaChibi.toString());
+    }
+    let ver = 0;
+    const verRaw = await this.prefs.get(KEY_PERSONA_VERSION, 0);
+    if (typeof verRaw === 'number') {
+      ver = verRaw;
+    } else if (typeof verRaw === 'string' && verRaw.length > 0) {
+      const parsed = parseInt(verRaw);
+      ver = Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (ver < 2) {
+      // 内置默认性格换成新版高松灯：只升级还停在旧默认上的槽位，自己写过的保留
+      let upgraded = false;
+      for (let i = 0; i < PERSONA_SLOTS; i++) {
+        if (this.personas[i].indexOf('住在用户手机里') >= 0) {
+          this.personas[i] = PET_PERSONA;
+          upgraded = true;
+        }
+      }
+      if (upgraded) {
+        this.persist(KEY_PERSONAS, JSON.stringify(this.personas));
+      }
+    }
+    if (ver < 3 && this.personaPaper === 0 && this.personaChibi === 0 &&
+      this.personas[1].trim().length === 0) {
+      // 小人开始有自己的默认性格（凑企鹅）：原来两边共用一条的直接分开
+      this.personas[1] = PET_PENGUIN_PERSONA;
+      this.personaChibi = 1;
+      this.persist(KEY_PERSONAS, JSON.stringify(this.personas));
+      this.persist(KEY_PERSONA_CHIBI, '1');
+    }
+    this.persist(KEY_PERSONA_VERSION, '3');
     const messagesRaw = await this.prefs.get(KEY_MESSAGES, '');
     if (typeof messagesRaw === 'string' && messagesRaw.length > 0) {
       this.loadMessages(messagesRaw);
@@ -101,6 +171,42 @@ export class PetStore {
     if (typeof storyRaw === 'number' && storyRaw >= 0) {
       this.storyStage = storyRaw;
     }
+    const meRaw = await this.prefs.get(KEY_ME, '');
+    if (typeof meRaw === 'string' && meRaw.length > 0) {
+      this.loadMeInfo(meRaw);
+    }
+  }
+
+  private loadMeInfo(raw: string): void {
+    try {
+      const parsed = JSON.parse(raw) as MeInfo;
+      const info: MeInfo = {
+        nickname: typeof parsed.nickname === 'string' ? parsed.nickname : '千早爱音',
+        school: typeof parsed.school === 'string' ? parsed.school : '羽丘女子学院',
+        birthday: typeof parsed.birthday === 'string' ? parsed.birthday : '9月8日'
+      };
+      this.meInfo = info;
+    } catch (error) {
+    }
+  }
+
+  getMeInfo(): MeInfo {
+    const info: MeInfo = {
+      nickname: this.meInfo.nickname,
+      school: this.meInfo.school,
+      birthday: this.meInfo.birthday
+    };
+    return info;
+  }
+
+  setMeInfo(nickname: string, school: string, birthday: string): void {
+    const info: MeInfo = {
+      nickname: nickname,
+      school: school,
+      birthday: birthday
+    };
+    this.meInfo = info;
+    this.persist(KEY_ME, JSON.stringify(info));
   }
 
   private loadBookmarks(raw: string): void {
@@ -115,6 +221,34 @@ export class PetStore {
       }
     } catch (error) {
     }
+  }
+
+  private loadPersonas(raw: string): void {
+    try {
+      const parsed = JSON.parse(raw) as string[];
+      if (!Array.isArray(parsed)) {
+        return;
+      }
+      for (let i = 0; i < PERSONA_SLOTS; i++) {
+        const value = parsed[i];
+        this.personas[i] = typeof value === 'string' ? value : '';
+      }
+    } catch (error) {
+    }
+  }
+
+  private toPersonaIndex(raw: string | number): number {
+    let value = 0;
+    if (typeof raw === 'number') {
+      value = raw;
+    } else if (typeof raw === 'string' && raw.length > 0) {
+      const parsed = parseInt(raw);
+      value = Number.isFinite(parsed) ? parsed : 0;
+    }
+    if (!Number.isFinite(value) || value < 0 || value >= PERSONA_SLOTS) {
+      return 0;
+    }
+    return Math.floor(value);
   }
 
   private isPenguinKey(key: string): boolean {
@@ -257,6 +391,41 @@ export class PetStore {
       remindOn: base.remindOn
     };
     return cfg;
+  }
+
+  getPersonas(): string[] {
+    return this.personas.slice();
+  }
+
+  getPersonaPaper(): number {
+    return this.personaPaper;
+  }
+
+  getPersonaChibi(): number {
+    return this.personaChibi;
+  }
+
+  // 当前界面用哪一条性格：小人界面读小人那格，其余（漫画）读漫画那格
+  personaFor(mode: string): string {
+    const index = mode === 'chibi' ? this.personaChibi : this.personaPaper;
+    const text = this.personas[index];
+    if (typeof text === 'string' && text.trim().length > 0) {
+      return text.trim();
+    }
+    // 空槽位按各自界面的默认性格兜底
+    return mode === 'chibi' ? PET_PENGUIN_PERSONA : PET_PERSONA;
+  }
+
+  setPersonas(list: string[], paper: number, chibi: number): void {
+    for (let i = 0; i < PERSONA_SLOTS; i++) {
+      const value = list[i];
+      this.personas[i] = typeof value === 'string' ? value : '';
+    }
+    this.personaPaper = this.toPersonaIndex(paper);
+    this.personaChibi = this.toPersonaIndex(chibi);
+    this.persist(KEY_PERSONAS, JSON.stringify(this.personas));
+    this.persist(KEY_PERSONA_PAPER, this.personaPaper.toString());
+    this.persist(KEY_PERSONA_CHIBI, this.personaChibi.toString());
   }
 
   getMsgTotal(): number {

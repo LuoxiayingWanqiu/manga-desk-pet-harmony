@@ -14,3 +14,10 @@
 # 本地密钥种子，禁止提交
 /entry/src/main/resources/rawfile/api_key.txt
 **/api_key.txt
+# 签名材料与口令解密用的本地密钥，禁止提交
+/*.p12
+/*.cer
+/*.p7b
+/*.csr
+/material
+/release
