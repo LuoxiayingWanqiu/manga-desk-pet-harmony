@@ -1,7 +1,6 @@
 import {
   PET_GRAY,
   PET_INK,
-  PET_INK_SOFT,
   PET_PAPER,
   PET_PINK_DEEP,
   PET_SURFACE
@@ -43,6 +42,9 @@ export struct ChibiStage {
   onMenu: () => void = () => {
   };
   onTapHer: () => void = () => {
+  };
+  // 点底部标题图：防社死退出
+  onPanic: () => void = () => {
   };
 
   private breathScaleX(): number {
@@ -238,31 +240,19 @@ export struct ChibiStage {
         Column()
           .width('100%')
           .layoutWeight(1)
-
-        Column({ space: 8 }) {
-          Text('第 ' + this.msgTotal.toString() + ' 次对话 · 她记得 ' +
-            this.memTotal.toString() + ' 件事')
-            .fontSize(10)
-            .fontColor(PET_INK_SOFT)
-          Row() {
-            Text('轻点她回到漫画')
-              .fontSize(10)
-              .fontColor(PET_GRAY)
-            Text('贴到边上')
-              .fontSize(11)
-              .fontColor(PET_PINK_DEEP)
-              .margin({ left: 14 })
-              .onClick(() => {
-                this.tapGuard = Date.now();
-                this.onBookmark();
-              })
-          }
-        }
-        .width('100%')
-        .padding({ left: 16, right: 16, top: 10, bottom: 18 })
       }
       .width('100%')
       .height('100%')
+
+      // 最下方中间：和漫画页一致的标题图，也是防社死开关
+      Image($r('app.media.title_mygo'))
+        .width('100%')
+        .height(26)
+        .objectFit(ImageFit.Contain)
+        .margin({ bottom: 6 })
+        .onClick(() => {
+          this.onPanic();
+        })
 
       // 气泡和企鹅贴着底部摆放，企鹅底边正好落在背景灰色椭圆上
       Column({ space: 6 }) {

@@ -20,6 +20,9 @@ export struct MePage {
   };
   onMenu: () => void = () => {
   };
+  // 点底部标题图：防社死退出
+  onPanic: () => void = () => {
+  };
   @State nameText: string = '';
   @State schoolText: string = '';
   @State birthText: string = '';
@@ -35,7 +38,7 @@ export struct MePage {
   }
 
   build() {
-    Stack() {
+    Stack({ alignContent: Alignment.Bottom }) {
       DotsBackground({ showShadow: true })
       Column() {
         Row() {
@@ -167,13 +170,23 @@ export struct MePage {
             .borderRadius(16)
           }
           .width('100%')
-          .padding({ left: 16, right: 16, top: 10, bottom: 24 })
+          .padding({ left: 16, right: 16, top: 10, bottom: 48 })
         }
         .layoutWeight(1)
         .scrollBar(BarState.Off)
       }
       .width('100%')
       .height('100%')
+
+      // 最下方中间：和漫画页一致的标题图，也是防社死开关
+      Image($r('app.media.title_mygo'))
+        .width('100%')
+        .height(26)
+        .objectFit(ImageFit.Contain)
+        .margin({ bottom: 6 })
+        .onClick(() => {
+          this.onPanic();
+        })
     }
     .width('100%')
     .height('100%')

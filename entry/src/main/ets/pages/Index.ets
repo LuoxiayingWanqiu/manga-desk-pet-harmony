@@ -14,7 +14,6 @@ import {
   PetConfig,
   PetMemory,
   PetMessage,
-  ReminderHit,
   createDefaultConfig
 } from '../model/PetModels';
 import { AiService } from '../service/AiService';
@@ -33,14 +32,14 @@ import { splitChoices } from '../service/Choices';
 import { BOOKMARK_SLOTS, PetStore } from '../service/PetStore';
 import { KeyStore } from '../service/KeyStore';
 import { Sfx } from '../service/Sfx';
-import { ReminderService } from '../service/ReminderService';
+import { vibrator } from '@kit.SensorServiceKit';
 import { MangaPage } from '../components/MangaPage';
 import { ChibiStage } from '../components/ChibiStage';
 import { BookmarkStage } from '../components/BookmarkStage';
 import { MePage } from '../components/MePage';
 import { DesktopPanel, MemoryPanel, MenuPanel, PersonaPanel, SettingsPanel, StoryPanel } from '../components/Panels';
 import { STORY_STAGES, nextStageIndex, storyInstruction } from '../service/Story';
-import { WidgetBridge, WidgetPayload } from '../service/WidgetBridge';
+import { WidgetBridge, WidgetExchange, WidgetPayload } from '../service/WidgetBridge';
 
 // 打字机速度：视觉小说的经典手感约 30ms/字，但中文单字信息量大，约 90ms 一个字读起来更自然
 const TYPE_INTERVAL: number = 90;
@@ -94,6 +93,8 @@ struct Index {
   @State splashOn: boolean = true;
   @State splashReady: boolean = false;
   // 背景音乐默认关闭，点右上角的音符才开始循环
+  // 防社死开关：默认关闭，开启后连点两次底部标题才退出
+  @State panicOn: boolean = false;
   @State bgmOn: boolean = false;
   // 「我的」资料就存在本地
   @State meName: string = '';
@@ -106,23 +107,20 @@ struct Index {
   private appContext: common.UIAbilityContext | undefined = undefined;
   private timerId: number = -1;
   private requestSeq: number = 0;
-  private lastActive: number = Date.now();
-  private startedAt: number = Date.now();
-  private lastPoll: number = 0;
-  private pendingKey: string = '';
+  private panicLastTap: number = 0;
   private flipping: boolean = false;
   private pokeCount: number = 0;
   private bgCount: number = 0;
   private reactionSeq: number = 0;
   private ready: boolean = false;
+  // 应用是否在前台：写进卡片数据，决定卡片显示角色还是开屏那张图
+  private appAlive: boolean = false;
   private splashTimerId: number = -1;
   private typeTimerId: number = -1;
   private typeFull: string = '';
   private typeIndex: number = 0;
 
   aboutToAppear(): void {
-    this.startedAt = Date.now();
-    this.lastActive = Date.now();
     this.bootstrap();
     // 动画走完就停住，露出「点击进入游戏」，不自动消失
     this.splashTimerId = setTimeout(() => {
@@ -143,6 +141,109 @@ struct Index {
     this.stopTyping();
     this.sfx.release();
     this.bgm.release();
+  }
+
+  // 回到前台时，看看桌面卡片有没有替玩家点了某个选项
+  onPageShow(): void {
+    this.appAlive = true;
+    this.consumePendingInput();
+    this.refreshFromDisk();
+  }
+
+  // 卡片可能在后台自己聊过一轮，回到前台先把磁盘上的最新状态读回来
+  private async refreshFromDisk(): Promise<void> {
+    if (!this.ready || this.typingNow || this.editing) {
+      return;
+    }
+    await this.store.reload();
+    this.ingestWidgetExchange();
+    this.msgTotal = this.store.getMsgTotal();
+    this.memTotal = this.store.getMemoryCount();
+    this.memories = this.store.getMemories();
+    this.messages = this.store.getMessages();
+    this.bookmarks = this.store.getBookmarks();
+    this.storyStage = this.store.getStoryStage();
+    this.penguin = this.store.getPenguin();
+    this.historyOffset = 0;
+    this.greet();
+    this.syncWidget();
+  }
+
+  // 把卡片后台聊完的那一轮收进正式存档，收过就不重复
+  private ingestWidgetExchange(): void {
+    if (this.appContext === undefined) {
+      return;
+    }
+    const raw = WidgetBridge.readPendingExchange(this.appContext);
+    if (raw.length === 0) {
+      return;
+    }
+    WidgetBridge.clearPendingExchange(this.appContext);
+    let ex: WidgetExchange;
+    try {
+      ex = JSON.parse(raw) as WidgetExchange;
+    } catch (error) {
+      return;
+    }
+    // 卡片这一轮的表情、选项、剧情每次都以卡片为准。
+    // 这些放在消息去重之前：去重只负责不重复记对话，不能把它连带跳过，
+    // 否则应用里的企鹅图还是旧的，回到桌面又会被应用推回去。
+    if (ex.penguin.length > 0) {
+      this.penguin = ex.penguin;
+      this.store.setPenguin(ex.penguin);
+    }
+    const picks: string[] = [];
+    if (ex.c1.length > 0) {
+      picks.push(ex.c1);
+    }
+    if (ex.c2.length > 0) {
+      picks.push(ex.c2);
+    }
+    if (ex.c3.length > 0) {
+      picks.push(ex.c3);
+    }
+    if (picks.length > 0) {
+      this.store.setLastChoices(picks);
+    }
+    this.store.setStoryStage(ex.stage);
+    // 对话本身按「用户一句 + 回复一句」去重，收过就不再收
+    const msgs = this.store.getMessages();
+    let lastUser = '';
+    let lastReply = '';
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const item = msgs[i];
+      if (item.role === 'assistant' && lastReply.length === 0) {
+        lastReply = item.text;
+      } else if (item.role === 'user' && lastUser.length === 0) {
+        lastUser = item.text;
+      }
+      if (lastUser.length > 0 && lastReply.length > 0) {
+        break;
+      }
+    }
+    if (lastReply === ex.reply && lastUser === ex.user) {
+      return;
+    }
+    this.store.addMessage('user', ex.user, '');
+    this.store.addMessage('assistant', ex.reply, ex.label, ex.inner, ex.raw, ex.title);
+  }
+
+  private consumePendingInput(): void {
+    if (!this.ready || this.appContext === undefined) {
+      return;
+    }
+    const text = WidgetBridge.readPendingInput(this.appContext);
+    if (text.length === 0) {
+      return;
+    }
+    const pendingMode = WidgetBridge.readPendingMode(this.appContext);
+    WidgetBridge.clearPendingInput(this.appContext);
+    // 卡片上是在小人模式点的，就按小人模式发
+    if ((pendingMode === 'chibi' || pendingMode === 'paper') && pendingMode !== this.mode) {
+      this.openMode(pendingMode);
+    }
+    this.draft = text;
+    this.send();
   }
 
   // 小人界面：逐字吐字，每出一个字让企鹅弹一下
@@ -182,7 +283,10 @@ struct Index {
       await this.store.init(context);
       await this.sfx.init(context);
       await this.bgm.init(context);
+      // 上次在卡片上聊的那一轮，启动时收进来
+      this.ingestWidgetExchange();
       this.config = this.store.getConfig();
+      this.panicOn = this.config.panicOn;
       this.penguin = this.store.getPenguin();
       this.msgTotal = this.store.getMsgTotal();
       this.memTotal = this.store.getMemoryCount();
@@ -200,12 +304,14 @@ struct Index {
       console.info('[pet][boot] init ok, key_len=' + this.config.apiKey.length +
         ', msgs=' + this.msgTotal);
       this.greet();
+      this.appAlive = true;
       this.syncWidget();
     } catch (error) {
       console.info('[pet][boot] init failed');
       this.reply = '第一次见。最上面那一格是我给你留的位置，点一下就能说话。';
     }
     this.ready = true;
+    this.consumePendingInput();
   }
 
   private greet(): void {
@@ -235,11 +341,12 @@ struct Index {
       this.replyTitle = typeof ai.title === 'string' ? ai.title : '';
       this.inner = innerStored.length > 0 ? innerStored : innerThought(innerKeyOf(this.expr));
       this.typing = false;
-      this.choices = [];
+      this.choices = this.store.getLastChoices();
       return;
     }
     if (this.msgTotal === 0) {
       this.reply = '第一次见。最上面那一格是我给你留的位置，点一下就能说话。';
+      this.choices = this.presetChoices();
       this.exprDefault();
       return;
     }
@@ -249,6 +356,7 @@ struct Index {
     } else {
       this.reply = '你回来啦。今天想聊点什么？';
     }
+    this.choices = this.presetChoices();
     this.exprDefault();
   }
 
@@ -258,13 +366,30 @@ struct Index {
     this.typing = false;
   }
 
-  private touch(): void {
-    this.lastActive = Date.now();
-    if (this.pendingKey.length > 0) {
-      ReminderService.ack(this.store.getReminderState(), this.pendingKey);
-      this.store.persistReminder();
-      this.pendingKey = '';
+  // 第一话还没有任何历史时给的三个开场选项
+  private presetChoices(): string[] {
+    return ['你好。', '我可以坐在这里吗？', '你在等谁？'];
+  }
+
+  // 这一轮的选项：清洗后先落盘，再推卡片。
+  // 卡片只在这一个地方被推送，保证推出去的就是刚定下来的那一组，不会慢一轮。
+  private applyChoices(options: string[]): void {
+    const picks: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const value = i < options.length ? options[i] : '';
+      if (typeof value === 'string' && value.trim().length > 0) {
+        picks.push(value.trim());
+      }
     }
+    if (picks.length === 0) {
+      const preset = this.presetChoices();
+      for (let i = 0; i < preset.length; i++) {
+        picks.push(preset[i]);
+      }
+    }
+    this.choices = picks;
+    this.store.setLastChoices(picks);
+    this.syncWidget();
   }
 
   private viewRound(): ChatRound | undefined {
@@ -414,7 +539,6 @@ struct Index {
     if (this.mode !== 'paper' || this.editing) {
       return;
     }
-    this.touch();
     const total = this.store.getRounds().length;
     if (total <= 0) {
       return;
@@ -434,7 +558,6 @@ struct Index {
     if (this.mode !== 'paper' || this.editing) {
       return;
     }
-    this.touch();
     if (this.historyOffset > 0) {
       this.flipTo(false, () => {
         this.historyOffset -= 1;
@@ -457,7 +580,6 @@ struct Index {
       });
       return;
     }
-    this.touch();
     this.editing = true;
     this.draft = '';
     this.replyTag = '';
@@ -499,9 +621,77 @@ struct Index {
     this.sfx.stopAll();
   }
 
+  // 平板偶尔会报 14600101（振动服务不可用 / 设备被占用 / 系统触感开关被关闭），
+  // 按官方建议间隔重试，最多三次；都不行就安静放弃，不影响 GIF 和音效。
+  private vibrateKick(): void {
+    this.tryVibrate(1);
+  }
+
+  private tryVibrate(attempt: number): void {
+    const usage = attempt === 2 ? 'touch' : 'physicalFeedback';
+    try {
+      vibrator.startVibration({
+        type: 'time',
+        duration: 320
+      }, {
+        id: 0,
+        usage: usage
+      }).catch((error: BusinessError) => {
+        console.info('[pet][vibrate] attempt ' + attempt.toString() + ' failed: ' +
+          error.code.toString());
+        if (attempt < 3) {
+          setTimeout(() => {
+            this.tryVibrate(attempt + 1);
+          }, attempt * 300);
+        }
+      });
+    } catch (error) {
+      console.info('[pet][vibrate] start threw');
+    }
+  }
+
+  // 防社死：先把卡片切成未启动状态，停掉声音和打字，再退出应用
+  private panicExit(): void {
+    this.requestSeq += 1;
+    this.stopTyping();
+    this.typingNow = false;
+    this.sfx.stopAll();
+    this.bgm.release();
+    this.appAlive = false;
+    this.syncWidget();
+    const ctx = this.appContext;
+    // 先把卡片收起，再让应用退到后台（等同回到桌面），进程保留
+    setTimeout(() => {
+      if (ctx !== undefined) {
+        ctx.moveAbilityToBackground().catch(() => {
+          ctx.terminateSelf().catch(() => {
+          });
+        });
+      }
+    }, 400);
+  }
+
+  // 连点两次才算：第一次只记时间，700ms 内再点一次才退出
+  private panicTap(): void {
+    if (!this.panicOn) {
+      return;
+    }
+    const now = Date.now();
+    if (now - this.panicLastTap <= 700) {
+      this.panicLastTap = 0;
+      this.panicExit();
+      return;
+    }
+    this.panicLastTap = now;
+  }
+
   private playReaction(name: string, ms: number): void {
     this.reactionSeq += 1;
     const seq = this.reactionSeq;
+    // 飞踢出招时让手机震一下
+    if (name === 'fly') {
+      this.vibrateKick();
+    }
     // 声音和 GIF 同时开始
     this.sfx.playFor(name);
     // 先置空再赋值，强制 GIF 从头播放
@@ -523,7 +713,6 @@ struct Index {
   }
 
   private tapPanel(): void {
-    this.touch();
     this.pokeCount += 1;
     if (this.pokeCount === 4) {
       this.playReaction('cry', 8300);
@@ -542,7 +731,6 @@ struct Index {
     if (this.mode !== 'chibi') {
       return;
     }
-    this.touch();
     this.bgCount += 1;
     // 三下触发扭动，累计到五下再触发另一段，然后清零重新数
     if (this.bgCount >= 5) {
@@ -565,7 +753,6 @@ struct Index {
     // 进入下一轮：点击累计与进行中的反应都清掉
     this.pokeCount = 0;
     this.clearReaction();
-    this.touch();
     this.historyOffset = 0;
     this.requestSeq += 1;
     // 上一句还没吐完就直接收尾，避免两句话叠在一起
@@ -618,6 +805,7 @@ struct Index {
       }
       const text2 = localReply(text);
       this.commitReply(text2, resolveEmotion(text2, ''), text2);
+      this.syncWidget();
       return;
     }
     const turns = this.store.recentTurns(8);
@@ -696,7 +884,7 @@ struct Index {
         // 小人界面不翻页，直接在这个对话泡里逐字吐出来
         this.commitReply(bodyText, label, answer, innerParsed.inner, penguinKey,
           titleParsed.title);
-        this.choices = options;
+        this.applyChoices(options);
         this.startTyping(this.reply);
       } else {
         // 漫画界面：翻页期间新内容藏在截图下面，翻完直接就是完整样子
@@ -704,7 +892,7 @@ struct Index {
           if (seq === this.requestSeq) {
             this.commitReply(bodyText, label, answer, innerParsed.inner, penguinKey,
               titleParsed.title);
-            this.choices = options;
+            this.applyChoices(options);
           }
         });
       }
@@ -758,74 +946,17 @@ struct Index {
     this.memTotal = this.store.getMemoryCount();
     this.memories = this.store.getMemories();
     this.messages = this.store.getMessages();
-    this.syncWidget();
+    // 卡片由 applyChoices 统一推送，这里不再推，避免用上一轮的选项覆盖新选项
   }
 
 
   private tick(): void {
     this.phase = (this.phase + 0.055) % 6.2832;
-    if (!this.ready) {
-      return;
-    }
-    const now = Date.now();
-    if (now - this.lastPoll < 2000) {
-      return;
-    }
-    this.lastPoll = now;
-    if (!this.config.remindOn) {
-      return;
-    }
-    const result = ReminderService.poll(this.config, this.store.getReminderState(),
-      this.lastActive, this.startedAt, now);
-    if (result.changed) {
-      this.store.persistReminder();
-    }
-    if (result.hit !== undefined) {
-      this.showReminder(result.hit);
-    }
-  }
-
-  private showReminder(hit: ReminderHit): void {
-    this.requestSeq += 1;
-    if (this.mode !== 'paper') {
-      this.mode = 'paper';
-    }
-    this.editing = false;
-    this.draft = '';
-    this.typing = false;
-    this.pendingKey = hit.key;
-    this.historyOffset = 0;
-    this.reply = hit.text;
-    this.replyTag = '提醒';
-    if (hit.key === 'sleep') {
-      this.expr = '沉思';
-    } else if (hit.key === 'comfort') {
-      this.expr = '沉思';
-    } else {
-      this.expr = '开心';
-    }
-    this.inner = innerThought(innerKeyOf(this.expr));
-    this.syncWidget();
-  }
-
-  private copyConfig(base: PetConfig): PetConfig {
-    const cfg: PetConfig = {
-      provider: base.provider,
-      baseUrl: base.baseUrl,
-      model: base.model,
-      apiKey: base.apiKey,
-      temperature: base.temperature,
-      maxTokens: base.maxTokens,
-      persona: base.persona,
-      nameUser: base.nameUser,
-      nameChar: base.nameChar,
-      remindOn: base.remindOn
-    };
-    return cfg;
   }
 
   private saveSettings(cfg: PetConfig): void {
     this.config = cfg;
+    this.panicOn = cfg.panicOn;
     this.store.updateConfig(cfg);
     this.showSettings = false;
     this.syncWidget();
@@ -838,18 +969,32 @@ struct Index {
     if (this.appContext === undefined) {
       return;
     }
-    let countText = '第一次见面';
-    if (this.msgTotal > 0) {
-      countText = '第 ' + this.msgTotal.toString() + ' 次对话';
-    }
+    // 卡片跟随对话记录：话数+标题、她最近一句、当前表情
+    const total = this.store.getRounds().length;
+    const countText = total > 0 ? this.chapterText(total, this.replyTitle) : '第 1 话　第一次见面';
     let bubble = this.reply;
     if (bubble.length === 0) {
       bubble = '点我，跟你说说话。';
+    }
+    // 选项只有一个来源：刚定下的这一轮 → 存档里的最近一轮 → 第一话预设
+    let picks: string[] = this.choices;
+    if (picks.length === 0) {
+      picks = this.store.getLastChoices();
+    }
+    if (picks.length === 0) {
+      picks = this.presetChoices();
     }
     const payload: WidgetPayload = {
       name: this.config.nameChar,
       count: countText,
       bubble: bubble,
+      expr: this.expr,
+      c1: picks.length > 0 ? picks[0] : '',
+      c2: picks.length > 1 ? picks[1] : '',
+      c3: picks.length > 2 ? picks[2] : '',
+      mode: this.mode === 'chibi' ? 'chibi' : 'paper',
+      penguin: this.penguin,
+      alive: this.appAlive,
       updated: Date.now()
     };
     WidgetBridge.writePayload(this.appContext, payload);
@@ -879,16 +1024,6 @@ struct Index {
     this.showMenu = false;
     this.syncWidget();
     this.showDesktop = true;
-  }
-
-  private toggleRemind(enabled: boolean): void {
-    const cfg = this.copyConfig(this.config);
-    cfg.remindOn = enabled;
-    this.config = cfg;
-    this.store.updateConfig(cfg);
-    if (!enabled) {
-      this.touch();
-    }
   }
 
   private openMode(mode: string): void {
@@ -1089,9 +1224,10 @@ struct Index {
     this.messages = [];
     this.historyOffset = 0;
     this.replyTitle = '';
+    this.choices = this.presetChoices();
+    this.store.setLastChoices([]);
     this.bookmarks = this.store.getBookmarks();
     this.storyStage = 0;
-    this.pendingKey = '';
     this.showMemory = false;
     this.syncWidget();
     this.getUIContext().getPromptAction().showToast({
@@ -1212,6 +1348,7 @@ struct Index {
       })
       DesktopPanel({
         charName: this.config.nameChar,
+        emotion: this.expr,
         onClose: () => {
           this.showDesktop = false;
         },
@@ -1244,7 +1381,6 @@ struct Index {
       })
       MenuPanel({
         mode: this.mode,
-        remindOn: this.config.remindOn,
         onClose: () => {
           this.showMenu = false;
         },
@@ -1254,9 +1390,6 @@ struct Index {
         },
         onMode: (mode: string) => {
           this.openMode(mode);
-        },
-        onToggleRemind: (enabled: boolean) => {
-          this.toggleRemind(enabled);
         },
         onSettings: () => {
           this.openSettingsPanel();
@@ -1275,6 +1408,13 @@ struct Index {
         },
         onClear: () => {
           this.confirmClear();
+        },
+        panicOn: this.panicOn,
+        onPanicToggle: (on: boolean) => {
+          this.panicOn = on;
+          const cfg = this.config;
+          cfg.panicOn = on;
+          this.store.updateConfig(cfg);
         }
       })
     }
@@ -1335,6 +1475,9 @@ struct Index {
           },
           onOpenMenu: () => {
             this.showMenu = true;
+          },
+          onPanic: () => {
+            this.panicTap();
           }
         })
       } else if (this.mode === 'chibi') {
@@ -1377,6 +1520,9 @@ struct Index {
           },
           onTapHer: () => {
             this.tapPanel();
+          },
+          onPanic: () => {
+            this.panicTap();
           }
         })
       } else if (this.mode === 'me') {
@@ -1392,6 +1538,9 @@ struct Index {
           },
           onMenu: () => {
             this.showMenu = true;
+          },
+          onPanic: () => {
+            this.panicTap();
           }
         })
       } else {
@@ -1405,6 +1554,9 @@ struct Index {
           },
           onMenu: () => {
             this.showMenu = true;
+          },
+          onPanic: () => {
+            this.panicTap();
           }
         })
       }

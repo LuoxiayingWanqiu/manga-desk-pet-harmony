@@ -110,6 +110,32 @@ export function splitEmotion(text: string): EmotionResult {
   return result;
 }
 
+// 中文表情标签 → 表情图资源，漫画页、桌面卡片、设置预览共用
+export function emotionImage(label: string): Resource {
+  if (label === '开心') {
+    return $r('app.media.happy');
+  }
+  if (label === '害羞') {
+    return $r('app.media.shy');
+  }
+  if (label === '喜欢') {
+    return $r('app.media.like');
+  }
+  if (label === '可爱') {
+    return $r('app.media.cute');
+  }
+  if (label === '呼喊') {
+    return $r('app.media.shout');
+  }
+  if (label === '严肃') {
+    return $r('app.media.serious');
+  }
+  if (label === '沉思') {
+    return $r('app.media.think');
+  }
+  return $r('app.media.cold');
+}
+
 function labelFromKey(key: string): string {
   if (key === 'shy') {
     return '害羞';

@@ -1,5 +1,4 @@
 import {
-  PET_GRAY,
   PET_HALFTONE,
   PET_HEADER_HEIGHT,
   PET_INK,
@@ -13,6 +12,8 @@ import {
 
 const PANEL_INSET: number = 7;
 const NOTE_SPLIT_X: number = 0.54;
+// 最下方留出的标题条高度：底边线上移这么多，中间放标题图
+const BOTTOM_TITLE_HEIGHT: number = 34;
 
 @Component
 export struct MangaBackground {
@@ -117,6 +118,11 @@ export struct MangaBackground {
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(splitX, herBottom, w - splitX, h - herBottom);
 
+    // 最下方标题条：整条横贯到页面底边都刷成纸张底色，避免左右和下缘留下杂色
+    const innerBottom = h - PANEL_INSET - 8 - BOTTOM_TITLE_HEIGHT;
+    ctx.fillStyle = PET_PAPER;
+    ctx.fillRect(0, innerBottom, w, h - innerBottom);
+
     this.halftone(PANEL_INSET + 12, youBottom + 14, w - PANEL_INSET - 12, youBottom + 112,
       11, 1.5, PET_HALFTONE);
     this.speedlines(w / 2 - 18, herBottom - 66, PANEL_INSET, youBottom + 8,
@@ -141,18 +147,13 @@ export struct MangaBackground {
 
     ctx.beginPath();
     ctx.moveTo(splitX, herBottom);
-    ctx.lineTo(splitX, h - PANEL_INSET - 8);
+    ctx.lineTo(splitX, innerBottom);
     ctx.stroke();
 
     ctx.strokeStyle = PET_INK;
     ctx.lineWidth = 3.6;
     ctx.strokeRect(PANEL_INSET, PET_HEADER_HEIGHT + 8,
-      w - PANEL_INSET * 2, h - PET_HEADER_HEIGHT - 16);
-
-    ctx.fillStyle = PET_GRAY;
-    ctx.beginPath();
-    ctx.arc(w / 2, h - 8, 1.6, 0, Math.PI * 2);
-    ctx.fill();
+      w - PANEL_INSET * 2, h - PET_HEADER_HEIGHT - 16 - BOTTOM_TITLE_HEIGHT);
   }
 }
 

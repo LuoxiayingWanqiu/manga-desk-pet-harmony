@@ -8,7 +8,8 @@ export interface PetConfig {
   persona: string;
   nameUser: string;
   nameChar: string;
-  remindOn: boolean;
+  // 防社死：连点底部标题两次立刻退出，默认关闭
+  panicOn: boolean;
 }
 
 export interface PetMessage {
@@ -56,27 +57,6 @@ export interface ProviderPreset {
   label: string;
   baseUrl: string;
   model: string;
-}
-
-export interface ReminderState {
-  day: string;
-  last: Record<string, number>;
-  count: Record<string, number>;
-  ignored: Record<string, number>;
-  total: number;
-  pendingKey: string;
-  pendingTs: number;
-  pendingText: string;
-}
-
-export interface ReminderHit {
-  key: string;
-  text: string;
-}
-
-export interface ReminderPollResult {
-  hit: ReminderHit | undefined;
-  changed: boolean;
 }
 
 export const PET_PERSONA: string =
@@ -176,26 +156,9 @@ export function createDefaultConfig(): PetConfig {
     persona: PET_PERSONA,
     nameUser: '你',
     nameChar: '高松灯',
-    remindOn: true
+    panicOn: false
   };
   return cfg;
-}
-
-export function createDefaultReminderState(): ReminderState {
-  const last: Record<string, number> = {};
-  const count: Record<string, number> = {};
-  const ignored: Record<string, number> = {};
-  const state: ReminderState = {
-    day: '',
-    last: last,
-    count: count,
-    ignored: ignored,
-    total: 0,
-    pendingKey: '',
-    pendingTs: 0,
-    pendingText: ''
-  };
-  return state;
 }
 
 export const PET_PROVIDERS: ProviderPreset[] = [

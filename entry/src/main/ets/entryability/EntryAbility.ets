@@ -16,20 +16,44 @@
 import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { WidgetBridge } from '../service/WidgetBridge';
 
 const DOMAIN = 0x0000;
 
 export default class EntryAbility extends UIAbility {
+  // 桌面卡片点了选项时，参数会跟着 want 进来
+  private consumeWant(want: Want): void {
+    const raw = want.parameters?.['pet_input'];
+    if (typeof raw === 'string' && raw.length > 0) {
+      const modeRaw = want.parameters?.['pet_mode'];
+      const mode = typeof modeRaw === 'string' ? modeRaw : '';
+      WidgetBridge.writePendingInput(this.context, raw, mode);
+    }
+  }
+
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam): void {
     try {
       this.context.getApplicationContext().setColorMode(ConfigurationConstant.ColorMode.COLOR_MODE_NOT_SET);
     } catch (err) {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
+    this.consumeWant(want);
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
   }
 
+  onNewWant(want: Want, launchParam: AbilityConstant.LaunchParam): void {
+    this.consumeWant(want);
+  }
+
   onDestroy(): void {
+    // 应用被关掉后，卡片回到开屏图状态
+    try {
+      const payload = WidgetBridge.readPayload(this.context);
+      payload.alive = false;
+      WidgetBridge.writePayload(this.context, payload);
+      WidgetBridge.updateForms(this.context, payload);
+    } catch (error) {
+    }
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
   }
 

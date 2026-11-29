@@ -2,6 +2,7 @@ import {
   PET_GRAY,
   PET_INK,
   PET_INK_SOFT,
+  PET_PAPER,
   PET_PENGUIN_PERSONA,
   PET_PERSONA,
   PET_PROVIDERS,
@@ -13,6 +14,7 @@ import {
 } from '../model/PetModels';
 import { STORY_STAGES } from '../service/Story';
 import { PERSONA_SLOTS } from '../service/PetStore';
+import { emotionImage } from '../service/Emotions';
 
 function clockText(ts: number): string {
   const date = new Date(ts);
@@ -104,7 +106,7 @@ export struct SettingsPanel {
       persona: this.initial.persona,
       nameUser: trimmedUser.length > 0 ? trimmedUser.substring(0, 8) : '你',
       nameChar: trimmedChar.length > 0 ? trimmedChar.substring(0, 8) : '她',
-      remindOn: this.initial.remindOn
+      panicOn: this.initial.panicOn
     };
     this.onSave(cfg);
   }
@@ -394,14 +396,11 @@ export struct MemoryPanel {
 @Component
 export struct MenuPanel {
   @Prop mode: string;
-  @Prop remindOn: boolean;
   onClose: () => void = () => {
   };
   onSpeak: () => void = () => {
   };
   onMode: (mode: string) => void = () => {
-  };
-  onToggleRemind: (enabled: boolean) => void = () => {
   };
   onSettings: () => void = () => {
   };
@@ -414,6 +413,10 @@ export struct MenuPanel {
   onDesktop: () => void = () => {
   };
   onClear: () => void = () => {
+  };
+  // 防社死开关状态与切换回调
+  @Prop panicOn: boolean = false;
+  onPanicToggle: (on: boolean) => void = () => {
   };
 
   build() {
@@ -501,32 +504,10 @@ export struct MenuPanel {
 
       Row() {
         Column({ space: 2 }) {
-          Text('按时提醒我喝水 / 起来走走')
+          Text('桌面宠物 / 漫画卡片')
             .fontSize(12)
             .fontColor(PET_INK)
-          Text('她走过来冒一句话，不回应就降频')
-            .fontSize(9)
-            .fontColor(PET_GRAY)
-        }
-        .alignItems(HorizontalAlign.Start)
-        .layoutWeight(1)
-        Toggle({ type: ToggleType.Switch, isOn: this.remindOn })
-          .selectedColor(PET_PINK_DEEP)
-          .onChange((isOn: boolean) => {
-            this.onToggleRemind(isOn);
-          })
-      }
-      .width('100%')
-      .padding({ top: 10, bottom: 10 })
-
-      Divider().color('#E6DEE8')
-
-      Row() {
-        Column({ space: 2 }) {
-          Text('桌面宠物 / Q版卡片')
-            .fontSize(12)
-            .fontColor(PET_INK)
-          Text('让她一直留在桌面上，按时冒话')
+          Text('让她一直留在桌面上，跟着对话走')
             .fontSize(9)
             .fontColor(PET_GRAY)
         }
@@ -624,6 +605,29 @@ export struct MenuPanel {
 
       Divider().color('#E6DEE8')
 
+      Row() {
+        Column({ space: 2 }) {
+          Text('防社死')
+            .fontSize(12)
+            .fontColor(PET_INK)
+          Text('打开后，连点页面底部标题两次：马上静音、卡片收起并退出应用')
+            .fontSize(9)
+            .fontColor(PET_GRAY)
+            .maxLines(2)
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+        Toggle({ type: ToggleType.Switch, isOn: this.panicOn })
+          .selectedColor(PET_PINK_DEEP)
+          .onChange((on: boolean) => {
+            this.onPanicToggle(on);
+          })
+      }
+      .width('100%')
+      .padding({ top: 8, bottom: 8 })
+
+      Divider().color('#E6DEE8')
+
       Text('撕毁对话与过往经历')
         .fontSize(12)
         .fontColor(PET_PINK_DEEP)
@@ -647,6 +651,7 @@ export struct MenuPanel {
 @Component
 export struct DesktopPanel {
   @Prop charName: string;
+  @Prop emotion: string = '冷淡';
   onClose: () => void = () => {
   };
   onAddWidget: () => void = () => {
@@ -673,40 +678,105 @@ export struct DesktopPanel {
       .width('100%')
 
       Row({ space: 14 }) {
-        Stack({ alignContent: Alignment.Bottom }) {
-          Image($r('app.media.body'))
-            .height('76%')
+        // 漫画卡片预览：无框大图在右，文字在左下
+        Stack({ alignContent: Alignment.BottomEnd }) {
+          Image(emotionImage(this.emotion))
+            .width('42%')
+            .height('88%')
             .objectFit(ImageFit.Contain)
-            .margin({ bottom: 18 })
+            .translate({ x: 18 })
+
           Column() {
-            Text(this.charName)
-              .fontSize(9)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(PET_INK)
+            Row() {
+              Text(this.charName)
+                .fontSize(8)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(PET_INK)
+              Blank()
+              Row()
+                .width('38%')
+                .height(5)
+                .backgroundColor('#EFE8F0')
+                .borderRadius(2)
+            }
+            .width('100%')
+
+            Row() {
+              Column({ space: 4 }) {
+                // 选项：一组共用半透明黑底
+                Column({ space: 3 }) {
+                  Row()
+                    .width('100%')
+                    .height(4)
+                    .backgroundColor('#D9FFFFFF')
+                    .borderRadius(1)
+                  Row()
+                    .width('72%')
+                    .height(4)
+                    .backgroundColor('#D9FFFFFF')
+                    .borderRadius(1)
+                }
+                .width('100%')
+                .padding(4)
+                .backgroundColor('#991A161C')
+                .borderRadius(5)
+
+                // 对话
+                Column({ space: 4 }) {
+                  Row()
+                    .width('100%')
+                    .height(6)
+                    .backgroundColor('#E6FFFFFF')
+                    .borderRadius(2)
+                  Row()
+                    .width('84%')
+                    .height(6)
+                    .backgroundColor('#E6FFFFFF')
+                    .borderRadius(2)
+                  Row()
+                    .width('58%')
+                    .height(6)
+                    .backgroundColor('#E6FFFFFF')
+                    .borderRadius(2)
+                }
+                .width('100%')
+                .padding(5)
+                .backgroundColor('#E61A161C')
+                .borderRadius(6)
+              }
+              .layoutWeight(1)
+              .justifyContent(FlexAlign.End)
+              .alignItems(HorizontalAlign.Start)
+              Blank()
+                .width('38%')
+            }
+            .width('100%')
+            .layoutWeight(1)
+            .alignItems(VerticalAlign.Bottom)
+            .margin({ top: 5, bottom: 4 })
           }
-          .backgroundColor('#F2FCF9FB')
-          .borderRadius(4)
-          .padding({ left: 4, right: 4, top: 1, bottom: 1 })
-          .align(Alignment.TopStart)
-          .margin({ top: 8, left: 8 })
+          .width('100%')
+          .height('100%')
+          .padding({ left: 8, right: 8, top: 8, bottom: 4 })
+          .alignItems(HorizontalAlign.Start)
         }
-        .width(112)
-        .height(184)
-        .backgroundColor('#FCEBF3')
+        .width(138)
+        .height(80)
+        .backgroundColor(PET_PAPER)
         .border({ width: 2.5, color: PET_INK })
-        .borderRadius(16)
+        .borderRadius(14)
         .clip(true)
 
         Column({ space: 6 }) {
-          Text('Q 版桌宠卡片')
+          Text('漫画桌宠卡片')
             .fontSize(13)
             .fontWeight(FontWeight.Bold)
             .fontColor(PET_INK)
-          Text('把她放到系统桌面，不用打开应用也能看见她。')
+          Text('把最近一话的她放到系统桌面，台词、表情和话数都跟着对话走。')
             .fontSize(10)
             .fontColor(PET_INK_SOFT)
             .lineHeight(16)
-          Text('卡片每分钟看一次时间，到点会自己换台词。')
+          Text('每次回复后自动同步。')
             .fontSize(10)
             .fontColor(PET_INK_SOFT)
             .lineHeight(16)
@@ -716,19 +786,6 @@ export struct DesktopPanel {
       }
       .width('100%')
       .margin({ top: 12 })
-
-      Text('提醒时间')
-        .fontSize(10)
-        .fontWeight(FontWeight.Bold)
-        .fontColor(PET_INK)
-        .width('100%')
-        .margin({ top: 14 })
-      Text('10:00 / 14:00 / 16:30 喝水 · 11:30 / 17:30 吃饭 · 22:00 安慰 · 23:10 催睡')
-        .fontSize(10)
-        .fontColor(PET_INK_SOFT)
-        .lineHeight(16)
-        .width('100%')
-        .margin({ top: 4 })
 
       Text('说明：鸿蒙手机不允许普通应用把窗口悬浮在其他应用上方；全局悬浮窗只对 PC / 2in1 和系统应用开放。桌面卡片是普通应用能获得的最接近“桌宠常驻”的系统能力。')
         .fontSize(9)

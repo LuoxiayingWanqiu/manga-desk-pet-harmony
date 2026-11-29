@@ -78,6 +78,9 @@ export struct BookmarkStage {
   };
   onMenu: () => void = () => {
   };
+  // 点底部标题图：防社死退出
+  onPanic: () => void = () => {
+  };
   private allSlots: number[] = [0, 1, 2, 3, 4];
   private stackOrder: number[] = [4, 3, 2, 1, 0];
 
@@ -93,7 +96,7 @@ export struct BookmarkStage {
   }
 
   build() {
-    Stack() {
+    Stack({ alignContent: Alignment.Bottom }) {
       DotsBackground({ showShadow: false })
       Column() {
       }
@@ -209,6 +212,16 @@ export struct BookmarkStage {
       .width('100%')
       .padding({ left: 16, right: 12, top: 12 })
       .position({ x: 0, y: 0 })
+
+      // 最下方中间：和漫画页一致的标题图，也是防社死开关
+      Image($r('app.media.title_mygo'))
+        .width('100%')
+        .height(26)
+        .objectFit(ImageFit.Contain)
+        .margin({ bottom: 6 })
+        .onClick(() => {
+          this.onPanic();
+        })
     }
     .width('100%')
     .height('100%')

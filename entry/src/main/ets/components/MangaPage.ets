@@ -9,8 +9,12 @@ import {
   PET_WEIGHT_NOTE,
   PET_WEIGHT_YOU
 } from '../model/PetModels';
+import { emotionImage } from '../service/Emotions';
 import { MangaBackground } from './MangaBackground';
 import { ReaderAvatar } from './ReaderAvatar';
+
+// 与 MangaBackground 里的底边线上移量保持一致
+const BOTTOM_TITLE_HEIGHT: number = 34;
 
 @Component
 export struct MangaPage {
@@ -53,6 +57,9 @@ export struct MangaPage {
   };
   onOpenMenu: () => void = () => {
   };
+  // 点底部标题图：防社死退出
+  onPanic: () => void = () => {
+  };
 
   private breathScaleX(): number {
     return 1 + 0.004 * Math.sin(this.phase);
@@ -67,28 +74,7 @@ export struct MangaPage {
   }
 
   private faceImage(): Resource {
-    if (this.emotion === '开心') {
-      return $r('app.media.happy');
-    }
-    if (this.emotion === '害羞') {
-      return $r('app.media.shy');
-    }
-    if (this.emotion === '喜欢') {
-      return $r('app.media.like');
-    }
-    if (this.emotion === '可爱') {
-      return $r('app.media.cute');
-    }
-    if (this.emotion === '呼喊') {
-      return $r('app.media.shout');
-    }
-    if (this.emotion === '严肃') {
-      return $r('app.media.serious');
-    }
-    if (this.emotion === '沉思') {
-      return $r('app.media.think');
-    }
-    return $r('app.media.cold');
+    return emotionImage(this.emotion);
   }
 
   private replyDisplay(): string {
@@ -110,7 +96,7 @@ export struct MangaPage {
   }
 
   build() {
-    Stack() {
+    Stack({ alignContent: Alignment.Bottom }) {
       MangaBackground()
       Column() {
         Row() {
@@ -452,9 +438,21 @@ export struct MangaPage {
         }
         .width('100%')
         .layoutWeight(PET_WEIGHT_NOTE)
+        // 底部让出标题条，文字不压到新底边上
+        .padding({ bottom: BOTTOM_TITLE_HEIGHT })
       }
       .width('100%')
       .height('100%')
+
+      // 最下方中间：开屏那张标题图，也是防社死开关
+      Image($r('app.media.title_mygo'))
+        .width('100%')
+        .height(BOTTOM_TITLE_HEIGHT - 8)
+        .objectFit(ImageFit.Contain)
+        .margin({ bottom: 4 })
+        .onClick(() => {
+          this.onPanic();
+        })
     }
     .width('100%')
     .height('100%')

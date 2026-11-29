@@ -9,9 +9,7 @@ import {
   PetConfig,
   PetMemory,
   PetMessage,
-  ReminderState,
-  createDefaultConfig,
-  createDefaultReminderState
+  createDefaultConfig
 } from '../model/PetModels';
 import { KeyStore } from './KeyStore';
 import { penguinLabelFromKey } from './Emotions';
@@ -21,7 +19,6 @@ const KEY_CONFIG: string = 'config';
 const KEY_MESSAGES: string = 'messages';
 const KEY_MEMORIES: string = 'memories';
 const KEY_TOTAL: string = 'msg_total';
-const KEY_REMIND: string = 'remind_state';
 const KEY_PENGUIN: string = 'penguin';
 const KEY_BOOKMARK: string = 'bookmark_round';
 const KEY_BOOKMARKS: string = 'bookmark_slots';
@@ -31,6 +28,7 @@ const KEY_PERSONA_PAPER: string = 'persona_paper';
 const KEY_PERSONA_CHIBI: string = 'persona_chibi';
 const KEY_PERSONA_VERSION: string = 'persona_ver';
 const KEY_ME: string = 'me_info';
+const KEY_CHOICES: string = 'last_choices';
 export const BOOKMARK_SLOTS: number = 5;
 // 性格槽位：先支持五个，漫画和小人各选一个
 export const PERSONA_SLOTS: number = 5;
@@ -38,17 +36,11 @@ export const PERSONA_SLOTS: number = 5;
 const MESSAGE_CAP: number = 120;
 const MEMORY_CAP: number = 60;
 
-function emptyNumberMap(): Record<string, number> {
-  const map: Record<string, number> = {};
-  return map;
-}
-
 export class PetStore {
   private prefs: preferences.Preferences | undefined = undefined;
   private config: PetConfig = createDefaultConfig();
   private messages: PetMessage[] = [];
   private memories: PetMemory[] = [];
-  private reminder: ReminderState = createDefaultReminderState();
   private penguin: string = 'cold';
   private bookmarks: number[] = [-1, -1, -1, -1, -1];
   // 第一格是漫画默认的高松灯，第二格是小人默认的凑企鹅
@@ -56,6 +48,8 @@ export class PetStore {
   private personaPaper: number = 0;
   private personaChibi: number = 1;
   private storyStage: number = 0;
+  // 只留最近一轮的三个选项，旧的在每次覆盖时自动丢掉
+  private lastChoices: string[] = [];
   private meInfo: MeInfo = {
     nickname: '千早爱音',
     school: '羽丘女子学院',
@@ -145,10 +139,6 @@ export class PetStore {
       const parsed = parseInt(totalRaw);
       this.msgTotal = Number.isFinite(parsed) ? parsed : 0;
     }
-    const remindRaw = await this.prefs.get(KEY_REMIND, '');
-    if (typeof remindRaw === 'string' && remindRaw.length > 0) {
-      this.loadReminder(remindRaw);
-    }
     // 企鹅只留最近一张：读回来就是上一轮的样子
     const penguinRaw = await this.prefs.get(KEY_PENGUIN, '');
     if (typeof penguinRaw === 'string' && this.isPenguinKey(penguinRaw)) {
@@ -174,6 +164,61 @@ export class PetStore {
     const meRaw = await this.prefs.get(KEY_ME, '');
     if (typeof meRaw === 'string' && meRaw.length > 0) {
       this.loadMeInfo(meRaw);
+    }
+    const choicesRaw = await this.prefs.get(KEY_CHOICES, '');
+    if (typeof choicesRaw === 'string' && choicesRaw.length > 0) {
+      this.loadLastChoices(choicesRaw);
+    }
+  }
+
+  // 卡片在后台直接聊了一轮后，应用回到前台时把磁盘上的最新状态读回来
+  async reload(): Promise<void> {
+    if (this.prefs === undefined) {
+      return;
+    }
+    const messagesRaw = await this.prefs.get(KEY_MESSAGES, '');
+    this.messages = [];
+    if (typeof messagesRaw === 'string' && messagesRaw.length > 0) {
+      this.loadMessages(messagesRaw);
+    }
+    const totalRaw = await this.prefs.get(KEY_TOTAL, 0);
+    if (typeof totalRaw === 'number') {
+      this.msgTotal = totalRaw;
+    }
+    const memoriesRaw = await this.prefs.get(KEY_MEMORIES, '');
+    this.memories = [];
+    if (typeof memoriesRaw === 'string' && memoriesRaw.length > 0) {
+      this.loadMemories(memoriesRaw);
+    }
+    const penguinRaw = await this.prefs.get(KEY_PENGUIN, '');
+    if (typeof penguinRaw === 'string' && this.isPenguinKey(penguinRaw)) {
+      this.penguin = penguinRaw;
+    }
+    const storyRaw = await this.prefs.get(KEY_STORY, 0);
+    if (typeof storyRaw === 'number' && storyRaw >= 0) {
+      this.storyStage = storyRaw;
+    }
+    this.lastChoices = [];
+    const choicesRaw = await this.prefs.get(KEY_CHOICES, '');
+    if (typeof choicesRaw === 'string' && choicesRaw.length > 0) {
+      this.loadLastChoices(choicesRaw);
+    }
+  }
+
+  private loadLastChoices(raw: string): void {
+    try {
+      const parsed = JSON.parse(raw) as string[];
+      if (!Array.isArray(parsed)) {
+        return;
+      }
+      this.lastChoices = [];
+      for (let i = 0; i < parsed.length && i < 3; i++) {
+        const value = parsed[i];
+        if (typeof value === 'string' && value.length > 0) {
+          this.lastChoices.push(value);
+        }
+      }
+    } catch (error) {
     }
   }
 
@@ -273,7 +318,7 @@ export class PetStore {
           parsed.nameUser : base.nameUser,
         nameChar: typeof parsed.nameChar === 'string' && parsed.nameChar.length > 0 ?
           parsed.nameChar : base.nameChar,
-        remindOn: typeof parsed.remindOn === 'boolean' ? parsed.remindOn : base.remindOn
+        panicOn: typeof parsed.panicOn === 'boolean' ? parsed.panicOn : base.panicOn
       };
       this.config = cfg;
     } catch (error) {
@@ -331,24 +376,6 @@ export class PetStore {
     }
   }
 
-  private loadReminder(raw: string): void {
-    const base = createDefaultReminderState();
-    try {
-      const parsed = JSON.parse(raw) as ReminderState;
-      base.day = typeof parsed.day === 'string' ? parsed.day : '';
-      base.last = parsed.last ?? emptyNumberMap();
-      base.count = parsed.count ?? emptyNumberMap();
-      base.ignored = parsed.ignored ?? emptyNumberMap();
-      base.total = typeof parsed.total === 'number' ? parsed.total : 0;
-      base.pendingKey = typeof parsed.pendingKey === 'string' ? parsed.pendingKey : '';
-      base.pendingTs = typeof parsed.pendingTs === 'number' ? parsed.pendingTs : 0;
-      base.pendingText = typeof parsed.pendingText === 'string' ? parsed.pendingText : '';
-      this.reminder = base;
-    } catch (error) {
-      this.reminder = base;
-    }
-  }
-
   private async persist(key: string, value: string): Promise<void> {
     if (this.prefs === undefined) {
       return;
@@ -388,7 +415,7 @@ export class PetStore {
       persona: base.persona,
       nameUser: base.nameUser,
       nameChar: base.nameChar,
-      remindOn: base.remindOn
+      panicOn: base.panicOn
     };
     return cfg;
   }
@@ -471,6 +498,22 @@ export class PetStore {
     }
     this.bookmarks[slot] = roundIndex;
     this.persist(KEY_BOOKMARKS, JSON.stringify(this.bookmarks));
+  }
+
+  // 最近一轮的三个选项，重启后还能接着用。
+  getLastChoices(): string[] {
+    return this.lastChoices.slice();
+  }
+
+  setLastChoices(list: string[]): void {
+    const next: string[] = [];
+    for (let i = 0; i < list.length && i < 3; i++) {
+      if (typeof list[i] === 'string' && list[i].length > 0) {
+        next.push(list[i]);
+      }
+    }
+    this.lastChoices = next;
+    this.persist(KEY_CHOICES, JSON.stringify(next));
   }
 
   // 只保存最近一轮的企鹅表情，不保留过去的。
@@ -630,13 +673,5 @@ export class PetStore {
     this.persist(KEY_PENGUIN, 'cold');
     this.persist(KEY_BOOKMARKS, '[-1,-1,-1,-1,-1]');
     this.persistTotal();
-  }
-
-  getReminderState(): ReminderState {
-    return this.reminder;
-  }
-
-  persistReminder(): void {
-    this.persist(KEY_REMIND, JSON.stringify(this.reminder));
   }
 }
